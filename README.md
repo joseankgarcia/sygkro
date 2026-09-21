@@ -1,0 +1,2 @@
+# sygkro
+Inventory Management System
