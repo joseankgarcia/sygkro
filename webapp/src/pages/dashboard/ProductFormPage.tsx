@@ -1,0 +1,462 @@
+import React, { useState, useEffect } from 'react';
+import {
+  ArrowLeft,
+  Package,
+  Layers,
+  Truck,
+  MapPin,
+  DollarSign,
+  AlertCircle,
+  Save,
+  ScanBarcode,
+  Sparkles,
+} from 'lucide-react';
+import { useInventoryStore } from '@/lib/store/inventoryStore';
+import { productSchema, ProductFormData } from '@/lib/validation/schemas';
+import { ProductStatus } from '@/types/inventory';
+
+interface ProductFormPageProps {
+  editProductId?: string;
+  onNavigate: (route: string) => void;
+}
+
+export const ProductFormPage: React.FC<ProductFormPageProps> = ({
+  editProductId,
+  onNavigate,
+}) => {
+  const { products, categories, suppliers, locations, addProduct, updateProduct, currentUser } =
+    useInventoryStore();
+
+  const isEditing = Boolean(editProductId);
+  const existingProduct = products.find((p) => p.id === editProductId);
+
+  const [formData, setFormData] = useState<ProductFormData>({
+    name: '',
+    sku: '',
+    barcode: '',
+    description: '',
+    category_id: categories[0]?.id || '',
+    supplier_id: suppliers[0]?.id || '',
+    location_id: locations[0]?.id || '',
+    unit: 'units',
+    cost: 0,
+    selling_price: 0,
+    quantity: 0,
+    reorder_level: 10,
+    reorder_quantity: 20,
+    status: 'active',
+    image_url: '',
+    notes: '',
+  });
+
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [globalError, setGlobalError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (existingProduct) {
+      setFormData({
+        name: existingProduct.name,
+        sku: existingProduct.sku,
+        barcode: existingProduct.barcode || '',
+        description: existingProduct.description || '',
+        category_id: existingProduct.category_id || '',
+        supplier_id: existingProduct.supplier_id || '',
+        location_id: existingProduct.location_id || '',
+        unit: existingProduct.unit || 'units',
+        cost: existingProduct.cost,
+        selling_price: existingProduct.selling_price,
+        quantity: existingProduct.quantity,
+        reorder_level: existingProduct.reorder_level,
+        reorder_quantity: existingProduct.reorder_quantity,
+        status: existingProduct.status,
+        image_url: existingProduct.image_url || '',
+        notes: existingProduct.notes || '',
+      });
+    }
+  }, [existingProduct]);
+
+  const handleChange = (field: keyof ProductFormData, value: any) => {
+    setFormData((prev) => ({ ...prev, [field]: value }));
+    // Clear error for that field
+    if (errors[field]) {
+      setErrors((prev) => {
+        const copy = { ...prev };
+        delete copy[field];
+        return copy;
+      });
+    }
+  };
+
+  const generateRandomSKU = () => {
+    const prefix = categories.find((c) => c.id === formData.category_id)?.name.slice(0, 3).toUpperCase() || 'ITM';
+    const rand = Math.floor(1000 + Math.random() * 9000);
+    handleChange('sku', `${prefix}-${rand}`);
+  };
+
+  const generateRandomBarcode = () => {
+    // Generate valid 13-digit EAN style number
+    const random12 = '0' + Math.floor(100000000000 + Math.random() * 900000000000).toString();
+    handleChange('barcode', random12);
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrors({});
+    setGlobalError(null);
+
+    // Validate with Zod
+    const result = productSchema.safeParse(formData);
+    if (!result.success) {
+      const fieldErrors: Record<string, string> = {};
+      result.error.issues.forEach((issue) => {
+        const fieldName = issue.path[0] as string;
+        if (!fieldErrors[fieldName]) {
+          fieldErrors[fieldName] = issue.message;
+        }
+      });
+      setErrors(fieldErrors);
+      setGlobalError('Please resolve the validation issues highlighted below.');
+      return;
+    }
+
+    if (isEditing && editProductId) {
+      const res = updateProduct(editProductId, result.data);
+      if (res.success) {
+        onNavigate(`/dashboard/inventory/${editProductId}`);
+      } else {
+        setGlobalError(res.error || 'Failed to update product');
+      }
+    } else {
+      const res = addProduct(result.data);
+      if (res.success && res.product) {
+        onNavigate(`/dashboard/inventory/${res.product.id}`);
+      } else {
+        setGlobalError(res.error || 'Failed to save product');
+      }
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Top bar */}
+      <div className="flex items-center justify-between">
+        <button
+          onClick={() => onNavigate('/dashboard/inventory')}
+          className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white transition cursor-pointer"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Cancel and return to inventory</span>
+        </button>
+        <span className="text-xs text-slate-500 font-mono">
+          Author: {currentUser.first_name} ({currentUser.role})
+        </span>
+      </div>
+
+      <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+            {isEditing ? `Edit Product: ${existingProduct?.sku}` : 'Add New Inventory Product'}
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
+            Define SKU codes, warehouse storage bins, reorder limits, and financial margins
+          </p>
+        </div>
+      </div>
+
+      {globalError && (
+        <div className="p-4 rounded-xl bg-red-950/50 border border-red-900/80 text-red-300 text-xs flex items-center gap-2.5">
+          <AlertCircle className="w-5 h-5 text-red-400 shrink-0" />
+          <span>{globalError}</span>
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit} className="space-y-6 text-xs">
+        {/* Section 1: General Product Information */}
+        <div className="p-5 rounded-xl bg-slate-900 border border-slate-800 space-y-4">
+          <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
+            <Package className="w-4 h-4 text-cyan-400" />
+            <h2 className="text-sm font-semibold text-white">General Information</h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Product Name */}
+            <div className="md:col-span-2">
+              <label className="block font-medium text-slate-300 mb-1">
+                Product Title / Model Name <span className="text-cyan-400">*</span>
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. Dell XPS 15 9530 (i9/32GB/1TB)"
+                value={formData.name}
+                onChange={(e) => handleChange('name', e.target.value)}
+                className={`w-full rounded-lg bg-slate-950 border px-3 py-2 text-sm text-white focus:outline-hidden ${
+                  errors.name ? 'border-red-500' : 'border-slate-800 focus:border-cyan-500'
+                }`}
+              />
+              {errors.name && <p className="text-[11px] text-red-400 mt-1">{errors.name}</p>}
+            </div>
+
+            {/* SKU */}
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="font-medium text-slate-300">
+                  Stock Keeping Unit (SKU) <span className="text-cyan-400">*</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={generateRandomSKU}
+                  className="text-[11px] text-cyan-400 hover:text-cyan-300 flex items-center gap-1 cursor-pointer"
+                >
+                  <Sparkles className="w-3 h-3" />
+                  Auto Generate
+                </button>
+              </div>
+              <input
+                type="text"
+                placeholder="e.g. LAP-DELL-XPS15"
+                value={formData.sku}
+                onChange={(e) => handleChange('sku', e.target.value)}
+                className={`w-full rounded-lg bg-slate-950 border px-3 py-2 text-sm font-mono text-cyan-300 focus:outline-hidden ${
+                  errors.sku ? 'border-red-500' : 'border-slate-800 focus:border-cyan-500'
+                }`}
+              />
+              {errors.sku && <p className="text-[11px] text-red-400 mt-1">{errors.sku}</p>}
+            </div>
+
+            {/* Barcode */}
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="font-medium text-slate-300">
+                  Barcode (EAN-13 / UPC / Code-128)
+                </label>
+                <button
+                  type="button"
+                  onClick={generateRandomBarcode}
+                  className="text-[11px] text-cyan-400 hover:text-cyan-300 flex items-center gap-1 cursor-pointer"
+                >
+                  <ScanBarcode className="w-3 h-3" />
+                  Generate Mock Code
+                </button>
+              </div>
+              <input
+                type="text"
+                placeholder="e.g. 0884116418892"
+                value={formData.barcode}
+                onChange={(e) => handleChange('barcode', e.target.value)}
+                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-sm font-mono text-white focus:outline-hidden focus:border-cyan-500"
+              />
+            </div>
+
+            {/* Category */}
+            <div>
+              <label className="block font-medium text-slate-300 mb-1">Product Category</label>
+              <select
+                value={formData.category_id}
+                onChange={(e) => handleChange('category_id', e.target.value)}
+                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-slate-200 focus:outline-hidden"
+              >
+                <option value="">Select Category...</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* Status */}
+            <div>
+              <label className="block font-medium text-slate-300 mb-1">Product Lifecycle Status</label>
+              <select
+                value={formData.status}
+                onChange={(e) => handleChange('status', e.target.value as ProductStatus)}
+                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-slate-200 focus:outline-hidden"
+              >
+                <option value="active">Active (Available for transactions)</option>
+                <option value="archived">Archived (Historical preservation)</option>
+                <option value="discontinued">Discontinued by manufacturer</option>
+              </select>
+            </div>
+
+            {/* Description */}
+            <div className="md:col-span-2">
+              <label className="block font-medium text-slate-300 mb-1">Detailed Technical Specifications</label>
+              <textarea
+                rows={3}
+                placeholder="Key technical specs, memory configuration, warranty terms..."
+                value={formData.description}
+                onChange={(e) => handleChange('description', e.target.value)}
+                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-white focus:outline-hidden focus:border-cyan-500"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Section 2: Inventory & Warehouse Location */}
+        <div className="p-5 rounded-xl bg-slate-900 border border-slate-800 space-y-4">
+          <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
+            <MapPin className="w-4 h-4 text-amber-400" />
+            <h2 className="text-sm font-semibold text-white">Stock Quantities & Storage Location</h2>
+          </div>
+
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+            {/* Quantity */}
+            <div>
+              <label className="block font-medium text-slate-300 mb-1">
+                Initial Stock <span className="text-cyan-400">*</span>
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={formData.quantity}
+                onChange={(e) => handleChange('quantity', e.target.value)}
+                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-sm font-mono text-white"
+              />
+              {errors.quantity && <p className="text-[11px] text-red-400 mt-1">{errors.quantity}</p>}
+            </div>
+
+            {/* Unit */}
+            <div>
+              <label className="block font-medium text-slate-300 mb-1">Unit of Measure</label>
+              <input
+                type="text"
+                placeholder="units, pcs, boxes, sets"
+                value={formData.unit}
+                onChange={(e) => handleChange('unit', e.target.value)}
+                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-sm text-white"
+              />
+            </div>
+
+            {/* Location */}
+            <div>
+              <label className="block font-medium text-slate-300 mb-1">Warehouse Location</label>
+              <select
+                value={formData.location_id}
+                onChange={(e) => handleChange('location_id', e.target.value)}
+                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-2.5 py-2 text-slate-200"
+              >
+                <option value="">Select Warehouse...</option>
+                {locations.map((l) => (
+                  <option key={l.id} value={l.id}>{l.code} - {l.name}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* Reorder Level */}
+            <div>
+              <label className="block font-medium text-slate-300 mb-1">
+                Reorder Alert Level
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={formData.reorder_level}
+                onChange={(e) => handleChange('reorder_level', e.target.value)}
+                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-sm font-mono text-white"
+              />
+            </div>
+
+            {/* Reorder Quantity */}
+            <div>
+              <label className="block font-medium text-slate-300 mb-1">
+                Batch Reorder Qty
+              </label>
+              <input
+                type="number"
+                min={1}
+                value={formData.reorder_quantity}
+                onChange={(e) => handleChange('reorder_quantity', e.target.value)}
+                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-sm font-mono text-white"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Section 3: Pricing & Supplier */}
+        <div className="p-5 rounded-xl bg-slate-900 border border-slate-800 space-y-4">
+          <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
+            <DollarSign className="w-4 h-4 text-emerald-400" />
+            <h2 className="text-sm font-semibold text-white">Cost, Pricing & Vendor Procurement</h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {/* Cost */}
+            <div>
+              <label className="block font-medium text-slate-300 mb-1">
+                Landed Unit Cost ($) <span className="text-cyan-400">*</span>
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min={0}
+                value={formData.cost}
+                onChange={(e) => handleChange('cost', e.target.value)}
+                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-sm font-mono text-white"
+              />
+              {errors.cost && <p className="text-[11px] text-red-400 mt-1">{errors.cost}</p>}
+            </div>
+
+            {/* Selling Price */}
+            <div>
+              <label className="block font-medium text-slate-300 mb-1">
+                Selling / MSRP Price ($) <span className="text-cyan-400">*</span>
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min={0}
+                value={formData.selling_price}
+                onChange={(e) => handleChange('selling_price', e.target.value)}
+                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-sm font-mono text-white"
+              />
+              {errors.selling_price && <p className="text-[11px] text-red-400 mt-1">{errors.selling_price}</p>}
+            </div>
+
+            {/* Supplier */}
+            <div>
+              <label className="block font-medium text-slate-300 mb-1">Primary Supplier</label>
+              <select
+                value={formData.supplier_id}
+                onChange={(e) => handleChange('supplier_id', e.target.value)}
+                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-slate-200"
+              >
+                <option value="">Select Primary Supplier...</option>
+                {suppliers.map((s) => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {/* Section 4: Additional Notes */}
+        <div className="p-5 rounded-xl bg-slate-900 border border-slate-800 space-y-3">
+          <label className="block font-semibold text-white">Internal Operations Notes (Optional)</label>
+          <input
+            type="text"
+            placeholder="Special handling instructions, rack shelf tags, RMA terms..."
+            value={formData.notes}
+            onChange={(e) => handleChange('notes', e.target.value)}
+            className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-white"
+          />
+        </div>
+
+        {/* Submit Actions */}
+        <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-800">
+          <button
+            type="button"
+            onClick={() => onNavigate('/dashboard/inventory')}
+            className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium transition cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 font-semibold text-white transition shadow-sm cursor-pointer"
+          >
+            <Save className="w-4 h-4" />
+            <span>{isEditing ? 'Save Product Changes' : 'Create Product Record'}</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+};
