@@ -1,2 +1,4 @@
-# sygkro
+# Sygkro
 Inventory Management System
+
+Main Repo
