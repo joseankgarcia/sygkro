@@ -1,6 +1,0 @@
-{
-  "name": "StockFlow – Modern Enterprise Inventory Management",
-  "description": "Production-ready inventory management system with multi-location tracking, barcode scanning, stock movements, Supabase integration, PWA, and Android APK support.",
-  "requestFramePermissions": ["camera"],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
