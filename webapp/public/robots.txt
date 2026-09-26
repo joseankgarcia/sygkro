@@ -1,0 +1,12 @@
+User-agent: *
+Allow: /
+Allow: /features
+Allow: /contact
+Allow: /privacy
+Allow: /terms
+Allow: /security
+Allow: /login
+Disallow: /dashboard/
+Disallow: /api/
+
+Sitemap: https://stockflow-inventory.vercel.app/sitemap.xml

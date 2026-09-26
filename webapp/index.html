@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en" class="h-full bg-slate-950 text-slate-100 antialiased">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    
+    <title>StockFlow – Modern Enterprise Inventory Management</title>
+    <meta name="description" content="Production-ready inventory management system with multi-location tracking, barcode scanning, stock movements, Supabase integration, PWA, and Android APK support." />
+    
+    <!-- Open Graph / Facebook -->
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://stockflow-inventory.vercel.app/" />
+    <meta property="og:title" content="StockFlow – Modern Enterprise Inventory Management" />
+    <meta property="og:description" content="Production-ready inventory management system with multi-location tracking, barcode scanning, stock movements, Supabase integration, PWA, and Android APK support." />
+    <meta property="og:image" content="/pwa-512x512.png" />
+    <meta property="og:site_name" content="StockFlow" />
+    
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="StockFlow – Modern Enterprise Inventory Management" />
+    <meta name="twitter:description" content="Production-ready inventory management system with multi-location tracking, barcode scanning, stock movements, Supabase integration, PWA, and Android APK support." />
+    <meta name="twitter:image" content="/pwa-512x512.png" />
+
+    <!-- PWA & Mobile Web Capabilities -->
+    <meta name="theme-color" content="#0f172a" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="StockFlow" />
+    
+    <!-- Icons & Manifest -->
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.json" />
+
+    <!-- Schema.org JSON-LD Structured Data for SEO -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "StockFlow",
+      "applicationCategory": "BusinessApplication",
+      "operatingSystem": "Web, Android, iOS",
+      "description": "Production-grade inventory management system designed for Vercel, Supabase PostgreSQL, PWA, and Capacitor Android APK distribution.",
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      },
+      "featureList": [
+        "Multi-Location Inventory Tracking",
+        "Real-Time Stock Movements & Audit Logging",
+        "Barcode Scanning with Mobile Camera",
+        "Role-Based Access Control (Admin, Manager, Staff, Viewer)",
+        "Low Stock Alerts & Reorder Calculations",
+        "CSV Import and Export with Schema Validation",
+        "Supabase PostgreSQL Row Level Security (RLS)",
+        "PWA & Capacitor Android APK Support"
+      ]
+    }
+    </script>
+  </head>
+  <body class="h-full bg-slate-950 text-slate-100 font-sans selection:bg-cyan-500/30 selection:text-cyan-200">
+    <div id="root" class="min-h-full"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
