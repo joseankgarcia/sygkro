@@ -9,22 +9,47 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+
       VitePWA({
         registerType: 'autoUpdate',
-        manifest: false, // Served statically from public/manifest.json
+
+        // manifest.json is already supplied from /public
+        manifest: false,
+
         devOptions: {
-          enabled: true,
+          enabled: false,
         },
+
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globPatterns: [
+            '**/*.{js,css,html,ico,png,svg,webp,woff,woff2}',
+          ],
+
+          // Gives Workbox a valid runtime cache even if its
+          // precache glob unexpectedly resolves to zero files.
+          runtimeCaching: [
+            {
+              urlPattern: /^https?:\/\/.*/i,
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'catering-runtime-cache',
+                networkTimeoutSeconds: 10,
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+          ],
         },
       }),
     ],
+
     resolve: {
       alias: {
         '@': path.resolve(__dirname, './src'),
       },
     },
+
     server: {
       hmr: process.env.DISABLE_HMR !== 'true',
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
