@@ -1,9 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  Menu,
-  Search,
   ScanBarcode,
-  Bell,
   User,
   Shield,
   Check,
@@ -15,29 +12,36 @@ import {
 } from 'lucide-react';
 import { useInventoryStore } from '@/lib/store/inventoryStore';
 import { PWAInstallButton } from '@/components/pwa/PWAInstallButton';
+import { SidebarHeaderControls } from './SidebarHeaderControls';
 import { Role } from '@/types/inventory';
 
 interface DashboardHeaderProps {
-  onOpenMobileMenu: () => void;
+  sidebarOpen: boolean;
+  onOpenSidebar: () => void;
   onOpenSearch: () => void;
   onOpenScanner: () => void;
   onNavigate: (route: string) => void;
 }
 
 export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
-  onOpenMobileMenu,
+  sidebarOpen,
+  onOpenSidebar,
   onOpenSearch,
   onOpenScanner,
   onNavigate,
 }) => {
-  const { users, currentUser, switchUser, products, isSupabaseActive } = useInventoryStore();
+  const { users, currentUser, switchUser } = useInventoryStore();
   const [showUserMenu, setShowUserMenu] = useState(false);
-  const [showNotifMenu, setShowNotifMenu] = useState(false);
 
-  // Critical stock notifications
-  const criticalProducts = products.filter(
-    (p) => p.status === 'active' && p.quantity <= p.reorder_level
-  );
+  useEffect(() => {
+    if (!showUserMenu) return;
+
+    const timeout = window.setTimeout(() => {
+      setShowUserMenu(false);
+    }, 1500);
+
+    return () => window.clearTimeout(timeout);
+  }, [showUserMenu]);
 
   const getRoleBadge = (role: Role) => {
     switch (role) {
@@ -54,29 +58,16 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
 
   return (
     <header className="sticky top-0 z-30 h-16 bg-slate-900/90 backdrop-blur-md border-b border-slate-800/80">
-      <div className="h-full px-4 sm:px-6 flex items-center justify-between gap-3">
-        {/* Left: Mobile hamburger & title */}
-        <div className="flex items-center gap-3">
-          <button
-            onClick={onOpenMobileMenu}
-            aria-label="Open navigation sidebar"
-            className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 lg:hidden cursor-pointer"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
-
-          {/* Quick Search Bar trigger */}
-          <button
-            onClick={onOpenSearch}
-            type="button"
-            className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-800 border border-slate-700/80 text-slate-400 hover:text-slate-200 text-xs sm:text-sm w-44 sm:w-72 transition cursor-pointer"
-          >
-            <Search className="w-4 h-4 text-cyan-400 shrink-0" />
-            <span className="truncate">Search SKU, product...</span>
-            <kbd className="hidden sm:inline-block ml-auto px-1.5 py-0.5 text-[10px] font-mono text-slate-400 bg-slate-900 border border-slate-700 rounded">
-              ⌘K
-            </kbd>
-          </button>
+      <div className="h-full px-4 sm:px-6 flex items-center justify-between gap-2 sm:gap-3">
+        <div className="flex items-center min-w-0">
+          {!sidebarOpen && (
+            <SidebarHeaderControls
+              sidebarOpen={false}
+              onToggleSidebar={onOpenSidebar}
+              onOpenSearch={onOpenSearch}
+              onNavigate={onNavigate}
+            />
+          )}
         </div>
 
         {/* Right action tools */}
@@ -94,84 +85,11 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
           {/* PWA / Android APK button */}
           <PWAInstallButton compact={true} />
 
-          {/* Notifications Dropdown */}
-          <div className="relative">
-            <button
-              onClick={() => {
-                setShowNotifMenu(!showNotifMenu);
-                setShowUserMenu(false);
-              }}
-              title="Stock notifications"
-              className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 relative cursor-pointer"
-            >
-              <Bell className="w-4 h-4" />
-              {criticalProducts.length > 0 && (
-                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-              )}
-            </button>
-
-            {showNotifMenu && (
-              <div className="absolute right-0 mt-2 w-80 rounded-xl bg-slate-900 border border-slate-800 shadow-2xl p-4 z-50 text-slate-200">
-                <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-                  <span className="text-xs font-semibold text-white uppercase tracking-wider">
-                    Inventory Alerts ({criticalProducts.length})
-                  </span>
-                  <span className="text-[11px] text-cyan-400 font-medium">Automatic</span>
-                </div>
-
-                <div className="mt-2 space-y-2 max-h-64 overflow-y-auto">
-                  {criticalProducts.length === 0 ? (
-                    <p className="text-xs text-slate-400 py-3 text-center">All inventory levels are optimal.</p>
-                  ) : (
-                    criticalProducts.slice(0, 5).map((p) => (
-                      <div
-                        key={p.id}
-                        onClick={() => {
-                          onNavigate(`/dashboard/inventory/${p.id}`);
-                          setShowNotifMenu(false);
-                        }}
-                        className="p-2 rounded-lg bg-slate-800/60 hover:bg-slate-800 border border-slate-700/50 cursor-pointer text-xs"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="font-mono text-cyan-300 font-semibold">{p.sku}</span>
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${
-                              p.quantity <= 0
-                                ? 'bg-red-500/20 text-red-300'
-                                : 'bg-amber-500/20 text-amber-300'
-                            }`}
-                          >
-                            {p.quantity <= 0 ? 'Out of Stock' : 'Low Stock'}
-                          </span>
-                        </div>
-                        <p className="text-slate-300 mt-1 truncate">{p.name}</p>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                          Current: {p.quantity} {p.unit} (Reorder at: {p.reorder_level})
-                        </p>
-                      </div>
-                    ))
-                  )}
-                </div>
-
-                <button
-                  onClick={() => {
-                    onNavigate('/dashboard/inventory?filter=low_stock');
-                    setShowNotifMenu(false);
-                  }}
-                  className="mt-3 w-full text-center py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-cyan-400 font-medium transition"
-                >
-                  View All Critical Items
-                </button>
-              </div>
-            )}
-          </div>
-
           {/* User Profile & Role Switcher */}
           <div className="relative">
             <button
               onClick={() => {
-                setShowUserMenu(!showUserMenu);
-                setShowNotifMenu(false);
+                setShowUserMenu((current) => !current);
               }}
               className="flex items-center gap-2 p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg bg-slate-800/60 hover:bg-slate-800 border border-slate-700/60 text-slate-200 transition cursor-pointer"
             >

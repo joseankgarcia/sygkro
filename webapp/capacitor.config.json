@@ -1,6 +1,6 @@
 {
   "appId": "com.stockflow.inventory",
-  "appName": "StockFlow",
+  "appName": "Sygkro",
   "webDir": "dist",
   "bundledWebRuntime": false,
   "server": {

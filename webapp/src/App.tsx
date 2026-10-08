@@ -3,9 +3,8 @@ import { InventoryStoreProvider } from '@/lib/store/inventoryStore';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
 
 // Public Pages
-import { LandingPage } from '@/pages/public/LandingPage';
 import { LoginPage } from '@/pages/public/LoginPage';
-import { LegalPage } from '@/pages/public/LegalPages';
+import { LegalPortalPage } from '@/pages/public/LegalPortalPage';
 
 // Dashboard Pages
 import { DashboardOverviewPage } from '@/pages/dashboard/DashboardOverviewPage';
@@ -28,6 +27,13 @@ export default function App() {
   });
 
   useEffect(() => {
+    if (currentPath === '/' || currentPath === '') {
+      window.history.replaceState({}, '', '/login');
+      setCurrentPath('/login');
+    }
+  }, [currentPath]);
+
+  useEffect(() => {
     const handlePopState = () => {
       setCurrentPath(window.location.pathname || '/');
     };
@@ -44,20 +50,11 @@ export default function App() {
   // Route matching
   const renderRoute = () => {
     // Public routes
-    if (currentPath === '/' || currentPath === '') {
-      return <LandingPage onNavigate={navigate} />;
-    }
-    if (currentPath === '/login') {
+    if (currentPath === '/' || currentPath === '' || currentPath === '/login') {
       return <LoginPage onNavigate={navigate} />;
     }
-    if (currentPath === '/privacy') {
-      return <LegalPage type="privacy" onNavigate={navigate} />;
-    }
-    if (currentPath === '/terms') {
-      return <LegalPage type="terms" onNavigate={navigate} />;
-    }
-    if (currentPath === '/security') {
-      return <LegalPage type="security" onNavigate={navigate} />;
+    if (['/legal', '/privacy', '/terms', '/security'].includes(currentPath)) {
+      return <LegalPortalPage onNavigate={navigate} />;
     }
 
     // Dashboard root

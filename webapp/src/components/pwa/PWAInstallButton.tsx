@@ -77,7 +77,7 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
               </p>
               <p className="flex items-start gap-2">
                 <span className="flex-shrink-0 w-5 h-5 rounded-full bg-cyan-950 text-cyan-400 border border-cyan-800 flex items-center justify-center font-bold text-xs">3</span>
-                StockFlow will launch in standalone native display mode with barcode camera access!
+                Sygkro will launch in standalone native display mode with barcode camera access!
               </p>
             </div>
             <button

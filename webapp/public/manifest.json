@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "StockFlow Enterprise Inventory",
-  "short_name": "StockFlow",
+  "name": "Sygkro Enterprise Inventory",
+  "short_name": "Sygkro",
   "description": "Production-ready inventory management system with multi-location tracking, barcode scanning, stock movements, and Supabase integration.",
   "start_url": "/",
   "scope": "/",

@@ -1,4 +1,5 @@
 {
+  "exclude": ["node_modules", "dev-archive"],
   "compilerOptions": {
     "target": "ES2022",
     "experimentalDecorators": true,

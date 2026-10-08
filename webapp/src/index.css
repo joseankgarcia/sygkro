@@ -1,1 +1,128 @@
 @import "tailwindcss";
+
+@theme {
+  --color-page: rgb(18, 18, 18);
+
+  --color-card: rgb(34, 34, 34);
+  --color-card-hover: rgb(42, 42, 42);
+
+
+  /*Sidebar*/
+  --color-sidebar: rgb(18, 18, 18);
+  --color-sidebar-border: rgb(42, 42, 42);
+
+  --color-sidebar-text: rgb(235, 235, 235);
+  --color-sidebar-text-active: rgb(255, 255, 255);
+
+  --color-sidebar-footer: rgb(24, 24, 24);
+  --color-sidebar-footer-text: rgb(148, 163, 184);
+
+ /*Metric*/
+  --color-metric-label: rgb(255, 255, 255);
+  --color-metric-detail: rgb(255, 255, 255);
+
+  --color-control-hover: rgb(51, 65, 85);
+  --color-muted-subtle: rgb(235, 235, 235);
+  --color-overlay: rgb(0, 0, 0);
+
+  --color-border: rgb(0 0 0 / 35%);
+  --color-border-strong: rgb(51, 65, 85);
+
+  --color-primary: rgb(255, 255, 255);
+  --color-primary-soft: rgb(241, 245, 249);
+  --color-secondary-strong: rgb(226, 232, 240);
+  --color-secondary: rgb(203, 213, 225);
+  --color-muted: rgb(235, 235, 235);
+  --color-disabled: rgb(71, 85, 105);
+
+  --color-on-warning: rgb(2, 6, 23);
+
+  /*-- Inset Start --*/
+
+  --color-panel-inset: rgb(24, 24, 24);
+  --color-control-inset: rgb( 24, 24, 24);
+
+   /*-- Inset End --*/
+
+  /* Accent, stock status, and category chart colors. */
+  --color-accent: rgb(235, 235, 235);
+  --color-accent-hover: var(--color-cyan-300);
+  --color-accent-muted: var(--color-cyan-300);
+  --color-accent-action: var(--color-cyan-600);
+  --color-accent-action-hover: var(--color-cyan-500);
+  --color-on-accent: var(--color-white);
+  --color-success: var(--color-emerald-400);
+  --color-success-fill: var(--color-emerald-500);
+  --color-warning: var(--color-amber-400);
+  --color-warning-muted: var(--color-amber-300);
+  --color-warning-fill: var(--color-amber-500);
+  --color-warning-border: var(--color-amber-500);
+  --color-warning-surface: var(--color-amber-950);
+  --color-warning-border-subtle: var(--color-amber-900);
+  --color-warning-border-hover: var(--color-amber-700);
+  --color-danger: var(--color-red-400);
+  --color-danger-muted: var(--color-red-300);
+  --color-danger-fill: var(--color-red-500);
+  --color-danger-surface: var(--color-red-950);
+  --color-danger-border-subtle: var(--color-red-900);
+  --color-danger-border-hover: var(--color-red-700);
+  --color-chart-primary: var(--color-cyan-500);
+  --color-chart-secondary: var(--color-blue-500);
+  --color-chart-tertiary: var(--color-indigo-500);
+  --color-chart-quaternary: var(--color-emerald-500);
+
+  /* Semantic colors required by the migrated dashboard pages. */
+  --color-accent-border: var(--color-cyan-500);
+  --color-accent-border-bright: var(--color-cyan-400);
+  --color-accent-border-muted: var(--color-cyan-800);
+  --color-accent-subtle: var(--color-cyan-200);
+  --color-accent-surface: var(--color-cyan-950);
+  --color-control: var(--color-slate-800);
+
+  --color-control-muted: var(--color-slate-900);
+  --color-danger-action: var(--color-red-600);
+  --color-danger-action-hover: var(--color-red-500);
+  --color-danger-border: var(--color-red-500);
+  --color-danger-border-muted: var(--color-red-800);
+  --color-danger-hover: var(--color-red-300);
+  --color-danger-surface-strong: var(--color-red-900);
+  --color-focus: var(--color-cyan-500);
+  --color-info: var(--color-blue-400);
+  --color-info-border: var(--color-blue-500);
+  --color-info-fill: var(--color-blue-500);
+  --color-info-muted: var(--color-blue-300);
+  --color-location: var(--color-amber-400);
+  --color-location-border: var(--color-amber-500);
+  --color-location-fill: var(--color-amber-500);
+  --color-on-control: var(--color-white);
+  --color-on-danger: var(--color-white);
+  --color-on-success: var(--color-white);
+  --color-role-admin: var(--color-purple-400);
+  --color-role-admin-border: var(--color-purple-500);
+  --color-role-admin-fill: var(--color-purple-500);
+  --color-role-admin-muted: var(--color-purple-300);
+  --color-role-manager: var(--color-blue-400);
+  --color-role-manager-border: var(--color-blue-500);
+  --color-role-manager-fill: var(--color-blue-500);
+  --color-role-manager-muted: var(--color-blue-300);
+  --color-role-staff: var(--color-emerald-400);
+  --color-role-staff-border: var(--color-emerald-500);
+  --color-role-staff-fill: var(--color-emerald-500);
+  --color-role-staff-muted: var(--color-emerald-300);
+  --color-role-viewer: var(--color-slate-400);
+  --color-role-viewer-fill: var(--color-slate-500);
+  --color-role-viewer-muted: var(--color-slate-300);
+  --color-success-action: var(--color-emerald-600);
+  --color-success-border: var(--color-emerald-500);
+  --color-success-border-muted: var(--color-emerald-800);
+  --color-success-muted: var(--color-emerald-300);
+  --color-success-strong: var(--color-emerald-500);
+  --color-success-surface: var(--color-emerald-950);
+  --color-supplier: var(--color-purple-400);
+  --color-warning-action: var(--color-amber-600);
+  --color-warning-border-muted: var(--color-amber-800);
+  --color-warning-subtle: var(--color-amber-200);
+  --color-warning-surface-strong: var(--color-amber-900);
+
+}
+

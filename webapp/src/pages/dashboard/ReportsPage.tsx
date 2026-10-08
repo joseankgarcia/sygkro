@@ -34,7 +34,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onNavigate }) => {
   const downloadCSVReport = (reportType: string) => {
     let headers: string[] = [];
     let rows: string[][] = [];
-    let filename = `StockFlow_${reportType}_Report.csv`;
+    let filename = `Sygkro_${reportType}_Report.csv`;
 
     if (reportType === 'valuation') {
       headers = ['SKU', 'Product Name', 'Quantity', 'Unit Cost ($)', 'Selling Price ($)', 'Total Asset Cost ($)', 'Total MSRP Value ($)'];
@@ -92,19 +92,19 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onNavigate }) => {
 
   return (
     <div className="space-y-6 text-xs">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-2 border-b border-slate-800">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-2 border-b border-border">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+          <h1 className="text-xl sm:text-2xl font-bold text-primary tracking-tight">
             Operational Inventory Reports
           </h1>
-          <p className="text-slate-400 mt-0.5">
+          <p className="text-muted mt-0.5">
             Audit-grade accounting reports, capital valuation, stock distribution & CSV exports
           </p>
         </div>
 
         <button
           onClick={() => downloadCSVReport(activeReport)}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-medium transition cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent-action hover:bg-accent-action-hover text-on-accent font-medium transition cursor-pointer"
         >
           <Download className="w-4 h-4" />
           <span>Export Active Report (.CSV)</span>
@@ -117,8 +117,8 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onNavigate }) => {
           onClick={() => setActiveReport('valuation')}
           className={`px-3 py-2 rounded-lg font-medium transition cursor-pointer ${
             activeReport === 'valuation'
-              ? 'bg-cyan-600 text-white shadow-xs'
-              : 'bg-slate-900 border border-slate-800 text-slate-300 hover:text-white'
+              ? 'bg-accent-action text-on-accent shadow-xs'
+              : 'bg-control-muted border border-border text-secondary hover:text-primary'
           }`}
         >
           Inventory Valuation & Margins
@@ -127,8 +127,8 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onNavigate }) => {
           onClick={() => setActiveReport('low_stock')}
           className={`px-3 py-2 rounded-lg font-medium transition cursor-pointer ${
             activeReport === 'low_stock'
-              ? 'bg-cyan-600 text-white shadow-xs'
-              : 'bg-slate-900 border border-slate-800 text-slate-300 hover:text-white'
+              ? 'bg-accent-action text-on-accent shadow-xs'
+              : 'bg-control-muted border border-border text-secondary hover:text-primary'
           }`}
         >
           Critical Replenishment Watchlist
@@ -137,8 +137,8 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onNavigate }) => {
           onClick={() => setActiveReport('category')}
           className={`px-3 py-2 rounded-lg font-medium transition cursor-pointer ${
             activeReport === 'category'
-              ? 'bg-cyan-600 text-white shadow-xs'
-              : 'bg-slate-900 border border-slate-800 text-slate-300 hover:text-white'
+              ? 'bg-accent-action text-on-accent shadow-xs'
+              : 'bg-control-muted border border-border text-secondary hover:text-primary'
           }`}
         >
           Category Distribution
@@ -147,8 +147,8 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onNavigate }) => {
           onClick={() => setActiveReport('location')}
           className={`px-3 py-2 rounded-lg font-medium transition cursor-pointer ${
             activeReport === 'location'
-              ? 'bg-cyan-600 text-white shadow-xs'
-              : 'bg-slate-900 border border-slate-800 text-slate-300 hover:text-white'
+              ? 'bg-accent-action text-on-accent shadow-xs'
+              : 'bg-control-muted border border-border text-secondary hover:text-primary'
           }`}
         >
           Warehouse Facilities Balance
@@ -159,40 +159,40 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onNavigate }) => {
       {activeReport === 'valuation' && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-            <div className="p-4 rounded-xl bg-slate-900 border border-slate-800">
-              <span className="text-slate-400">Total Asset Landed Cost</span>
-              <p className="text-xl font-bold text-white font-mono mt-1">
+            <div className="p-4 rounded-xl bg-card border border-border">
+              <span className="text-metric-label">Total Asset Landed Cost</span>
+              <p className="text-xl font-bold text-primary font-mono mt-1">
                 ${valuationMetrics.totalCost.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </p>
             </div>
-            <div className="p-4 rounded-xl bg-slate-900 border border-slate-800">
-              <span className="text-slate-400">Total Retail / MSRP Value</span>
-              <p className="text-xl font-bold text-emerald-400 font-mono mt-1">
+            <div className="p-4 rounded-xl bg-card border border-border">
+              <span className="text-metric-label">Total Retail / MSRP Value</span>
+              <p className="text-xl font-bold text-success font-mono mt-1">
                 ${valuationMetrics.totalRetail.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </p>
             </div>
-            <div className="p-4 rounded-xl bg-slate-900 border border-slate-800">
-              <span className="text-slate-400">Unrealized Gross Margin</span>
-              <p className="text-xl font-bold text-cyan-400 font-mono mt-1">
+            <div className="p-4 rounded-xl bg-card border border-border">
+              <span className="text-metric-label">Unrealized Gross Margin</span>
+              <p className="text-xl font-bold text-accent font-mono mt-1">
                 ${valuationMetrics.potentialProfit.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </p>
             </div>
-            <div className="p-4 rounded-xl bg-slate-900 border border-slate-800">
-              <span className="text-slate-400">Blended Portfolio Margin</span>
-              <p className="text-xl font-bold text-white font-mono mt-1">
+            <div className="p-4 rounded-xl bg-card border border-border">
+              <span className="text-metric-label">Blended Portfolio Margin</span>
+              <p className="text-xl font-bold text-primary font-mono mt-1">
                 {valuationMetrics.margin}%
               </p>
             </div>
           </div>
 
           {/* Top 10 High Value SKUs Table */}
-          <div className="rounded-xl bg-slate-900 border border-slate-800 overflow-hidden">
-            <div className="p-3 bg-slate-950 border-b border-slate-800 font-semibold text-white">
+          <div className="rounded-xl bg-card border border-border overflow-hidden">
+            <div className="p-3 bg-panel-inset border-b border-border font-semibold text-primary">
               Highest Capital Value SKUs
             </div>
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-800 text-slate-400">
+                <tr className="border-b border-border text-muted">
                   <th className="p-3">SKU</th>
                   <th className="p-3">Product Name</th>
                   <th className="p-3 text-right">Units</th>
@@ -201,18 +201,18 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onNavigate }) => {
                   <th className="p-3 text-right">Asset Valuation</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-border/60">
                 {[...activeProducts]
                   .sort((a, b) => b.quantity * b.cost - a.quantity * a.cost)
                   .slice(0, 8)
                   .map((p) => (
-                    <tr key={p.id} className="hover:bg-slate-800/40">
-                      <td className="p-3 font-mono font-bold text-cyan-300">{p.sku}</td>
-                      <td className="p-3 text-white">{p.name}</td>
+                    <tr key={p.id} className="hover:bg-card-hover/40">
+                      <td className="p-3 font-mono font-bold text-accent-muted">{p.sku}</td>
+                      <td className="p-3 text-primary">{p.name}</td>
                       <td className="p-3 text-right font-mono">{p.quantity} {p.unit}</td>
                       <td className="p-3 text-right font-mono">${p.cost.toFixed(2)}</td>
-                      <td className="p-3 text-right font-mono text-emerald-400">${p.selling_price.toFixed(2)}</td>
-                      <td className="p-3 text-right font-mono font-bold text-white">
+                      <td className="p-3 text-right font-mono text-success">${p.selling_price.toFixed(2)}</td>
+                      <td className="p-3 text-right font-mono font-bold text-primary">
                         ${(p.quantity * p.cost).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </td>
                     </tr>
@@ -225,14 +225,14 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onNavigate }) => {
 
       {/* Report 2: Low Stock */}
       {activeReport === 'low_stock' && (
-        <div className="rounded-xl bg-slate-900 border border-slate-800 overflow-hidden">
-          <div className="p-3 bg-slate-950 border-b border-slate-800 font-semibold text-white flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-amber-400" />
+        <div className="rounded-xl bg-card border border-border overflow-hidden">
+          <div className="p-3 bg-panel-inset border-b border-border font-semibold text-primary flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-warning" />
             <span>Replenishment Priority Table</span>
           </div>
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-800 text-slate-400">
+              <tr className="border-b border-border text-muted">
                 <th className="p-3">SKU</th>
                 <th className="p-3">Product Name</th>
                 <th className="p-3 text-right">Stock Level</th>
@@ -242,21 +242,21 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onNavigate }) => {
                 <th className="p-3 text-right">Est. Restock Cost</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60">
+            <tbody className="divide-y divide-border/60">
               {activeProducts
                 .filter((p) => p.quantity <= p.reorder_level)
                 .map((p) => {
                   const s = suppliers.find((sup) => sup.id === p.supplier_id);
                   const restockCost = p.reorder_quantity * p.cost;
                   return (
-                    <tr key={p.id} className="hover:bg-slate-800/40">
-                      <td className="p-3 font-mono font-bold text-cyan-300">{p.sku}</td>
-                      <td className="p-3 text-white">{p.name}</td>
-                      <td className="p-3 text-right font-mono font-bold text-amber-400">{p.quantity} {p.unit}</td>
-                      <td className="p-3 text-right font-mono text-slate-400">{p.reorder_level}</td>
-                      <td className="p-3 text-right font-mono font-bold text-cyan-300">+{p.reorder_quantity}</td>
-                      <td className="p-3 text-slate-300">{s?.name || 'Direct'}</td>
-                      <td className="p-3 text-right font-mono text-white">
+                    <tr key={p.id} className="hover:bg-card-hover/40">
+                      <td className="p-3 font-mono font-bold text-accent-muted">{p.sku}</td>
+                      <td className="p-3 text-primary">{p.name}</td>
+                      <td className="p-3 text-right font-mono font-bold text-warning">{p.quantity} {p.unit}</td>
+                      <td className="p-3 text-right font-mono text-muted">{p.reorder_level}</td>
+                      <td className="p-3 text-right font-mono font-bold text-accent-muted">+{p.reorder_quantity}</td>
+                      <td className="p-3 text-secondary">{s?.name || 'Direct'}</td>
+                      <td className="p-3 text-right font-mono text-primary">
                         ${restockCost.toLocaleString('en-US', { minimumFractionDigits: 2 })}
                       </td>
                     </tr>
@@ -269,13 +269,13 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onNavigate }) => {
 
       {/* Report 3: Category Breakdown */}
       {activeReport === 'category' && (
-        <div className="rounded-xl bg-slate-900 border border-slate-800 overflow-hidden">
-          <div className="p-3 bg-slate-950 border-b border-slate-800 font-semibold text-white">
+        <div className="rounded-xl bg-card border border-border overflow-hidden">
+          <div className="p-3 bg-panel-inset border-b border-border font-semibold text-primary">
             Category Asset Distribution
           </div>
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-800 text-slate-400">
+              <tr className="border-b border-border text-muted">
                 <th className="p-3">Category</th>
                 <th className="p-3 text-right">SKU Count</th>
                 <th className="p-3 text-right">On-Hand Units</th>
@@ -283,7 +283,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onNavigate }) => {
                 <th className="p-3 text-right">Portfolio Share</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60">
+            <tbody className="divide-y divide-border/60">
               {categories.map((c) => {
                 const catProds = activeProducts.filter((p) => p.category_id === c.id);
                 const units = catProds.reduce((sum, p) => sum + p.quantity, 0);
@@ -291,14 +291,14 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onNavigate }) => {
                 const share = valuationMetrics.totalCost > 0 ? (val / valuationMetrics.totalCost) * 100 : 0;
 
                 return (
-                  <tr key={c.id} className="hover:bg-slate-800/40">
-                    <td className="p-3 font-semibold text-white">{c.name}</td>
+                  <tr key={c.id} className="hover:bg-card-hover/40">
+                    <td className="p-3 font-semibold text-primary">{c.name}</td>
                     <td className="p-3 text-right font-mono">{catProds.length}</td>
                     <td className="p-3 text-right font-mono">{units.toLocaleString()}</td>
-                    <td className="p-3 text-right font-mono font-bold text-white">
+                    <td className="p-3 text-right font-mono font-bold text-primary">
                       ${val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
-                    <td className="p-3 text-right font-mono text-cyan-400">{share.toFixed(1)}%</td>
+                    <td className="p-3 text-right font-mono text-accent">{share.toFixed(1)}%</td>
                   </tr>
                 );
               })}
@@ -309,13 +309,13 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onNavigate }) => {
 
       {/* Report 4: Location Facilities */}
       {activeReport === 'location' && (
-        <div className="rounded-xl bg-slate-900 border border-slate-800 overflow-hidden">
-          <div className="p-3 bg-slate-950 border-b border-slate-800 font-semibold text-white">
+        <div className="rounded-xl bg-card border border-border overflow-hidden">
+          <div className="p-3 bg-panel-inset border-b border-border font-semibold text-primary">
             Facility Inventory Balance
           </div>
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-800 text-slate-400">
+              <tr className="border-b border-border text-muted">
                 <th className="p-3">Warehouse Code</th>
                 <th className="p-3">Facility Name</th>
                 <th className="p-3 text-right">Assigned SKUs</th>
@@ -323,19 +323,19 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onNavigate }) => {
                 <th className="p-3 text-right">Facility Asset Value</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60">
+            <tbody className="divide-y divide-border/60">
               {locations.map((l) => {
                 const locProds = activeProducts.filter((p) => p.location_id === l.id);
                 const units = locProds.reduce((sum, p) => sum + p.quantity, 0);
                 const val = locProds.reduce((sum, p) => sum + p.quantity * p.cost, 0);
 
                 return (
-                  <tr key={l.id} className="hover:bg-slate-800/40">
-                    <td className="p-3 font-mono font-bold text-amber-400">{l.code}</td>
-                    <td className="p-3 font-medium text-white">{l.name}</td>
+                  <tr key={l.id} className="hover:bg-card-hover/40">
+                    <td className="p-3 font-mono font-bold text-location">{l.code}</td>
+                    <td className="p-3 font-medium text-primary">{l.name}</td>
                     <td className="p-3 text-right font-mono">{locProds.length}</td>
                     <td className="p-3 text-right font-mono">{units.toLocaleString()}</td>
-                    <td className="p-3 text-right font-mono font-bold text-white">
+                    <td className="p-3 text-right font-mono font-bold text-primary">
                       ${val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                   </tr>

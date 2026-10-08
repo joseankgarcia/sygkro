@@ -63,12 +63,12 @@ export const LocationsPage: React.FC<LocationsPageProps> = ({ onNavigate }) => {
 
   return (
     <div className="space-y-5 text-xs">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-2 border-b border-slate-800">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-2 border-b border-border">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+          <h1 className="text-xl sm:text-2xl font-bold text-primary tracking-tight">
             Warehouse & Storage Locations
           </h1>
-          <p className="text-slate-400 mt-0.5">
+          <p className="text-muted mt-0.5">
             Physical distribution hubs, logistics centers, and localized storage zones
           </p>
         </div>
@@ -76,7 +76,7 @@ export const LocationsPage: React.FC<LocationsPageProps> = ({ onNavigate }) => {
         {currentUser.role !== 'viewer' && (
           <button
             onClick={handleOpenNew}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-medium transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent-action hover:bg-accent-action-hover text-on-accent font-medium transition cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>Add Warehouse Facility</span>
@@ -93,28 +93,28 @@ export const LocationsPage: React.FC<LocationsPageProps> = ({ onNavigate }) => {
           return (
             <div
               key={loc.id}
-              className="p-5 rounded-xl bg-slate-900 border border-slate-800 flex flex-col justify-between hover:border-slate-700 transition"
+              className="p-5 rounded-xl bg-card border border-border flex flex-col justify-between hover:border-border-strong transition"
             >
               <div>
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 font-bold">
+                    <span className="font-mono text-xs px-2 py-0.5 rounded bg-location-fill/10 text-location border border-location-border/20 font-bold">
                       {loc.code}
                     </span>
-                    <span className="font-bold text-white text-sm">{loc.name}</span>
+                    <span className="font-bold text-primary text-sm">{loc.name}</span>
                   </div>
                   {currentUser.role !== 'viewer' && (
                     <div className="flex items-center gap-1">
                       <button
                         onClick={() => handleOpenEdit(loc)}
-                        className="p-1 text-slate-400 hover:text-white"
+                        className="p-1 text-muted hover:text-primary"
                         title="Edit location"
                       >
                         <Edit className="w-3.5 h-3.5" />
                       </button>
                       <button
                         onClick={() => handleDelete(loc.id, loc.name)}
-                        className="p-1 text-slate-400 hover:text-red-400"
+                        className="p-1 text-muted hover:text-danger"
                         title="Delete location"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -123,25 +123,25 @@ export const LocationsPage: React.FC<LocationsPageProps> = ({ onNavigate }) => {
                   )}
                 </div>
 
-                <div className="mt-3 flex items-start gap-1.5 text-slate-400">
-                  <MapPin className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
+                <div className="mt-3 flex items-start gap-1.5 text-muted">
+                  <MapPin className="w-3.5 h-3.5 text-muted-subtle shrink-0 mt-0.5" />
                   <span>{loc.address || 'Address on record with operations'}</span>
                 </div>
               </div>
 
-              <div className="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between text-[11px]">
+              <div className="mt-4 pt-3 border-t border-border/80 flex items-center justify-between text-[11px]">
                 <div>
-                  <span className="text-slate-400">SKUs: </span>
-                  <span className="font-semibold text-white font-mono">{locProducts.length}</span>
-                  <span className="text-slate-500 mx-1.5">•</span>
-                  <span className="text-slate-400">Value: </span>
-                  <span className="font-semibold text-white font-mono">
+                  <span className="text-metric-label">SKUs: </span>
+                  <span className="font-semibold text-primary font-mono">{locProducts.length}</span>
+                  <span className="text-muted-subtle mx-1.5">•</span>
+                  <span className="text-metric-label">Value: </span>
+                  <span className="font-semibold text-primary font-mono">
                     ${totalValuation.toLocaleString('en-US', { maximumFractionDigits: 0 })}
                   </span>
                 </div>
                 <button
                   onClick={() => onNavigate(`/dashboard/inventory?location=${loc.id}`)}
-                  className="text-cyan-400 hover:underline font-medium"
+                  className="text-accent hover:underline font-medium"
                 >
                   View SKUs
                 </button>
@@ -153,71 +153,71 @@ export const LocationsPage: React.FC<LocationsPageProps> = ({ onNavigate }) => {
 
       {/* Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-slate-900 border border-slate-800 p-5 shadow-2xl text-slate-200">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h3 className="text-base font-semibold text-white">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay/75 backdrop-blur-xs p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-card border border-border p-5 shadow-2xl text-secondary-strong">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <h3 className="text-base font-semibold text-primary">
                 {editingId ? 'Edit Warehouse Location' : 'Register New Warehouse'}
               </h3>
-              <button onClick={() => setModalOpen(false)} className="text-slate-400 hover:text-white p-1">
+              <button onClick={() => setModalOpen(false)} className="text-muted hover:text-primary p-1">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <form onSubmit={handleSubmit} className="mt-4 space-y-3">
               <div>
-                <label className="block font-medium text-slate-300 mb-1">Facility Name</label>
+                <label className="block font-medium text-secondary mb-1">Facility Name</label>
                 <input
                   type="text"
                   placeholder="e.g. Austin Logistics Hub"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-white"
+                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control"
                   required
                 />
               </div>
 
               <div>
-                <label className="block font-medium text-slate-300 mb-1">Facility Code (Uppercase)</label>
+                <label className="block font-medium text-secondary mb-1">Facility Code (Uppercase)</label>
                 <input
                   type="text"
                   placeholder="e.g. ATX-01"
                   value={code}
                   onChange={(e) => setCode(e.target.value.toUpperCase())}
-                  className="w-full rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-white font-mono"
+                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control font-mono"
                   required
                 />
               </div>
 
               <div>
-                <label className="block font-medium text-slate-300 mb-1">Address / Dock Door</label>
+                <label className="block font-medium text-secondary mb-1">Address / Dock Door</label>
                 <input
                   type="text"
                   placeholder="e.g. 100 Industrial Parkway, Austin, TX"
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
-                  className="w-full rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-white"
+                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control"
                 />
               </div>
 
               {error && (
-                <div className="p-2.5 rounded-lg bg-red-950/40 border border-red-900/60 text-red-300 flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                <div className="p-2.5 rounded-lg bg-danger-surface/40 border border-danger-border-subtle/60 text-danger-muted flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
                   <span>{error}</span>
                 </div>
               )}
 
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
+              <div className="flex justify-end gap-2 pt-2 border-t border-border">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 rounded-lg bg-slate-800 text-slate-300"
+                  className="px-4 py-2 rounded-lg bg-control text-secondary"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 font-semibold text-white"
+                  className="px-4 py-2 rounded-lg bg-accent-action hover:bg-accent-action-hover font-semibold text-on-accent"
                 >
                   Save Warehouse
                 </button>

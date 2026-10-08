@@ -142,70 +142,70 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
       <div className="flex items-center justify-between">
         <button
           onClick={() => onNavigate('/dashboard/inventory')}
-          className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white transition cursor-pointer"
+          className="inline-flex items-center gap-1.5 text-xs text-muted hover:text-primary transition cursor-pointer"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           <span>Cancel and return to inventory</span>
         </button>
-        <span className="text-xs text-slate-500 font-mono">
+        <span className="text-xs text-muted-subtle font-mono">
           Author: {currentUser.first_name} ({currentUser.role})
         </span>
       </div>
 
-      <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+      <div className="flex items-center justify-between pb-2 border-b border-border">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+          <h1 className="text-xl sm:text-2xl font-bold text-primary tracking-tight">
             {isEditing ? `Edit Product: ${existingProduct?.sku}` : 'Add New Inventory Product'}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
+          <p className="text-xs sm:text-sm text-muted mt-0.5">
             Define SKU codes, warehouse storage bins, reorder limits, and financial margins
           </p>
         </div>
       </div>
 
       {globalError && (
-        <div className="p-4 rounded-xl bg-red-950/50 border border-red-900/80 text-red-300 text-xs flex items-center gap-2.5">
-          <AlertCircle className="w-5 h-5 text-red-400 shrink-0" />
+        <div className="p-4 rounded-xl bg-danger-surface/50 border border-danger-border-subtle/80 text-danger-muted text-xs flex items-center gap-2.5">
+          <AlertCircle className="w-5 h-5 text-danger shrink-0" />
           <span>{globalError}</span>
         </div>
       )}
 
       <form onSubmit={handleSubmit} className="space-y-6 text-xs">
         {/* Section 1: General Product Information */}
-        <div className="p-5 rounded-xl bg-slate-900 border border-slate-800 space-y-4">
-          <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
-            <Package className="w-4 h-4 text-cyan-400" />
-            <h2 className="text-sm font-semibold text-white">General Information</h2>
+        <div className="p-5 rounded-xl bg-card border border-border space-y-4">
+          <div className="flex items-center gap-2 border-b border-border pb-3">
+            <Package className="w-4 h-4 text-accent" />
+            <h2 className="text-sm font-semibold text-primary">General Information</h2>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Product Name */}
             <div className="md:col-span-2">
-              <label className="block font-medium text-slate-300 mb-1">
-                Product Title / Model Name <span className="text-cyan-400">*</span>
+              <label className="block font-medium text-secondary mb-1">
+                Product Title / Model Name <span className="text-accent">*</span>
               </label>
               <input
                 type="text"
                 placeholder="e.g. Dell XPS 15 9530 (i9/32GB/1TB)"
                 value={formData.name}
                 onChange={(e) => handleChange('name', e.target.value)}
-                className={`w-full rounded-lg bg-slate-950 border px-3 py-2 text-sm text-white focus:outline-hidden ${
-                  errors.name ? 'border-red-500' : 'border-slate-800 focus:border-cyan-500'
+                className={`w-full rounded-lg bg-control-inset border px-3 py-2 text-sm text-on-control focus:outline-hidden ${
+                  errors.name ? 'border-danger-border' : 'border-border focus:border-focus'
                 }`}
               />
-              {errors.name && <p className="text-[11px] text-red-400 mt-1">{errors.name}</p>}
+              {errors.name && <p className="text-[11px] text-danger mt-1">{errors.name}</p>}
             </div>
 
             {/* SKU */}
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="font-medium text-slate-300">
-                  Stock Keeping Unit (SKU) <span className="text-cyan-400">*</span>
+                <label className="font-medium text-secondary">
+                  Stock Keeping Unit (SKU) <span className="text-accent">*</span>
                 </label>
                 <button
                   type="button"
                   onClick={generateRandomSKU}
-                  className="text-[11px] text-cyan-400 hover:text-cyan-300 flex items-center gap-1 cursor-pointer"
+                  className="text-[11px] text-accent hover:text-accent-hover flex items-center gap-1 cursor-pointer"
                 >
                   <Sparkles className="w-3 h-3" />
                   Auto Generate
@@ -216,23 +216,23 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
                 placeholder="e.g. LAP-DELL-XPS15"
                 value={formData.sku}
                 onChange={(e) => handleChange('sku', e.target.value)}
-                className={`w-full rounded-lg bg-slate-950 border px-3 py-2 text-sm font-mono text-cyan-300 focus:outline-hidden ${
-                  errors.sku ? 'border-red-500' : 'border-slate-800 focus:border-cyan-500'
+                className={`w-full rounded-lg bg-control-inset border px-3 py-2 text-sm font-mono text-accent-muted focus:outline-hidden ${
+                  errors.sku ? 'border-danger-border' : 'border-border focus:border-focus'
                 }`}
               />
-              {errors.sku && <p className="text-[11px] text-red-400 mt-1">{errors.sku}</p>}
+              {errors.sku && <p className="text-[11px] text-danger mt-1">{errors.sku}</p>}
             </div>
 
             {/* Barcode */}
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="font-medium text-slate-300">
+                <label className="font-medium text-secondary">
                   Barcode (EAN-13 / UPC / Code-128)
                 </label>
                 <button
                   type="button"
                   onClick={generateRandomBarcode}
-                  className="text-[11px] text-cyan-400 hover:text-cyan-300 flex items-center gap-1 cursor-pointer"
+                  className="text-[11px] text-accent hover:text-accent-hover flex items-center gap-1 cursor-pointer"
                 >
                   <ScanBarcode className="w-3 h-3" />
                   Generate Mock Code
@@ -243,17 +243,17 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
                 placeholder="e.g. 0884116418892"
                 value={formData.barcode}
                 onChange={(e) => handleChange('barcode', e.target.value)}
-                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-sm font-mono text-white focus:outline-hidden focus:border-cyan-500"
+                className="w-full rounded-lg bg-control-inset border border-border px-3 py-2 text-sm font-mono text-on-control focus:outline-hidden focus:border-focus"
               />
             </div>
 
             {/* Category */}
             <div>
-              <label className="block font-medium text-slate-300 mb-1">Product Category</label>
+              <label className="block font-medium text-secondary mb-1">Product Category</label>
               <select
                 value={formData.category_id}
                 onChange={(e) => handleChange('category_id', e.target.value)}
-                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-slate-200 focus:outline-hidden"
+                className="w-full rounded-lg bg-control-inset border border-border px-3 py-2 text-secondary-strong focus:outline-hidden"
               >
                 <option value="">Select Category...</option>
                 {categories.map((c) => (
@@ -264,11 +264,11 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
 
             {/* Status */}
             <div>
-              <label className="block font-medium text-slate-300 mb-1">Product Lifecycle Status</label>
+              <label className="block font-medium text-secondary mb-1">Product Lifecycle Status</label>
               <select
                 value={formData.status}
                 onChange={(e) => handleChange('status', e.target.value as ProductStatus)}
-                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-slate-200 focus:outline-hidden"
+                className="w-full rounded-lg bg-control-inset border border-border px-3 py-2 text-secondary-strong focus:outline-hidden"
               >
                 <option value="active">Active (Available for transactions)</option>
                 <option value="archived">Archived (Historical preservation)</option>
@@ -278,60 +278,60 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
 
             {/* Description */}
             <div className="md:col-span-2">
-              <label className="block font-medium text-slate-300 mb-1">Detailed Technical Specifications</label>
+              <label className="block font-medium text-secondary mb-1">Detailed Technical Specifications</label>
               <textarea
                 rows={3}
                 placeholder="Key technical specs, memory configuration, warranty terms..."
                 value={formData.description}
                 onChange={(e) => handleChange('description', e.target.value)}
-                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-white focus:outline-hidden focus:border-cyan-500"
+                className="w-full rounded-lg bg-control-inset border border-border px-3 py-2 text-on-control focus:outline-hidden focus:border-focus"
               />
             </div>
           </div>
         </div>
 
         {/* Section 2: Inventory & Warehouse Location */}
-        <div className="p-5 rounded-xl bg-slate-900 border border-slate-800 space-y-4">
-          <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
-            <MapPin className="w-4 h-4 text-amber-400" />
-            <h2 className="text-sm font-semibold text-white">Stock Quantities & Storage Location</h2>
+        <div className="p-5 rounded-xl bg-card border border-border space-y-4">
+          <div className="flex items-center gap-2 border-b border-border pb-3">
+            <MapPin className="w-4 h-4 text-location" />
+            <h2 className="text-sm font-semibold text-primary">Stock Quantities & Storage Location</h2>
           </div>
 
           <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
             {/* Quantity */}
             <div>
-              <label className="block font-medium text-slate-300 mb-1">
-                Initial Stock <span className="text-cyan-400">*</span>
+              <label className="block font-medium text-secondary mb-1">
+                Initial Stock <span className="text-accent">*</span>
               </label>
               <input
                 type="number"
                 min={0}
                 value={formData.quantity}
                 onChange={(e) => handleChange('quantity', e.target.value)}
-                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-sm font-mono text-white"
+                className="w-full rounded-lg bg-control-inset border border-border px-3 py-2 text-sm font-mono text-on-control"
               />
-              {errors.quantity && <p className="text-[11px] text-red-400 mt-1">{errors.quantity}</p>}
+              {errors.quantity && <p className="text-[11px] text-danger mt-1">{errors.quantity}</p>}
             </div>
 
             {/* Unit */}
             <div>
-              <label className="block font-medium text-slate-300 mb-1">Unit of Measure</label>
+              <label className="block font-medium text-secondary mb-1">Unit of Measure</label>
               <input
                 type="text"
                 placeholder="units, pcs, boxes, sets"
                 value={formData.unit}
                 onChange={(e) => handleChange('unit', e.target.value)}
-                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-sm text-white"
+                className="w-full rounded-lg bg-control-inset border border-border px-3 py-2 text-sm text-on-control"
               />
             </div>
 
             {/* Location */}
             <div>
-              <label className="block font-medium text-slate-300 mb-1">Warehouse Location</label>
+              <label className="block font-medium text-secondary mb-1">Warehouse Location</label>
               <select
                 value={formData.location_id}
                 onChange={(e) => handleChange('location_id', e.target.value)}
-                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-2.5 py-2 text-slate-200"
+                className="w-full rounded-lg bg-control-inset border border-border px-2.5 py-2 text-secondary-strong"
               >
                 <option value="">Select Warehouse...</option>
                 {locations.map((l) => (
@@ -342,7 +342,7 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
 
             {/* Reorder Level */}
             <div>
-              <label className="block font-medium text-slate-300 mb-1">
+              <label className="block font-medium text-secondary mb-1">
                 Reorder Alert Level
               </label>
               <input
@@ -350,13 +350,13 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
                 min={0}
                 value={formData.reorder_level}
                 onChange={(e) => handleChange('reorder_level', e.target.value)}
-                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-sm font-mono text-white"
+                className="w-full rounded-lg bg-control-inset border border-border px-3 py-2 text-sm font-mono text-on-control"
               />
             </div>
 
             {/* Reorder Quantity */}
             <div>
-              <label className="block font-medium text-slate-300 mb-1">
+              <label className="block font-medium text-secondary mb-1">
                 Batch Reorder Qty
               </label>
               <input
@@ -364,24 +364,24 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
                 min={1}
                 value={formData.reorder_quantity}
                 onChange={(e) => handleChange('reorder_quantity', e.target.value)}
-                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-sm font-mono text-white"
+                className="w-full rounded-lg bg-control-inset border border-border px-3 py-2 text-sm font-mono text-on-control"
               />
             </div>
           </div>
         </div>
 
         {/* Section 3: Pricing & Supplier */}
-        <div className="p-5 rounded-xl bg-slate-900 border border-slate-800 space-y-4">
-          <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
-            <DollarSign className="w-4 h-4 text-emerald-400" />
-            <h2 className="text-sm font-semibold text-white">Cost, Pricing & Vendor Procurement</h2>
+        <div className="p-5 rounded-xl bg-card border border-border space-y-4">
+          <div className="flex items-center gap-2 border-b border-border pb-3">
+            <DollarSign className="w-4 h-4 text-success" />
+            <h2 className="text-sm font-semibold text-primary">Cost, Pricing & Vendor Procurement</h2>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {/* Cost */}
             <div>
-              <label className="block font-medium text-slate-300 mb-1">
-                Landed Unit Cost ($) <span className="text-cyan-400">*</span>
+              <label className="block font-medium text-secondary mb-1">
+                Landed Unit Cost ($) <span className="text-accent">*</span>
               </label>
               <input
                 type="number"
@@ -389,15 +389,15 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
                 min={0}
                 value={formData.cost}
                 onChange={(e) => handleChange('cost', e.target.value)}
-                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-sm font-mono text-white"
+                className="w-full rounded-lg bg-control-inset border border-border px-3 py-2 text-sm font-mono text-on-control"
               />
-              {errors.cost && <p className="text-[11px] text-red-400 mt-1">{errors.cost}</p>}
+              {errors.cost && <p className="text-[11px] text-danger mt-1">{errors.cost}</p>}
             </div>
 
             {/* Selling Price */}
             <div>
-              <label className="block font-medium text-slate-300 mb-1">
-                Selling / MSRP Price ($) <span className="text-cyan-400">*</span>
+              <label className="block font-medium text-secondary mb-1">
+                Selling / MSRP Price ($) <span className="text-accent">*</span>
               </label>
               <input
                 type="number"
@@ -405,18 +405,18 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
                 min={0}
                 value={formData.selling_price}
                 onChange={(e) => handleChange('selling_price', e.target.value)}
-                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-sm font-mono text-white"
+                className="w-full rounded-lg bg-control-inset border border-border px-3 py-2 text-sm font-mono text-on-control"
               />
-              {errors.selling_price && <p className="text-[11px] text-red-400 mt-1">{errors.selling_price}</p>}
+              {errors.selling_price && <p className="text-[11px] text-danger mt-1">{errors.selling_price}</p>}
             </div>
 
             {/* Supplier */}
             <div>
-              <label className="block font-medium text-slate-300 mb-1">Primary Supplier</label>
+              <label className="block font-medium text-secondary mb-1">Primary Supplier</label>
               <select
                 value={formData.supplier_id}
                 onChange={(e) => handleChange('supplier_id', e.target.value)}
-                className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-slate-200"
+                className="w-full rounded-lg bg-control-inset border border-border px-3 py-2 text-secondary-strong"
               >
                 <option value="">Select Primary Supplier...</option>
                 {suppliers.map((s) => (
@@ -428,29 +428,29 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
         </div>
 
         {/* Section 4: Additional Notes */}
-        <div className="p-5 rounded-xl bg-slate-900 border border-slate-800 space-y-3">
-          <label className="block font-semibold text-white">Internal Operations Notes (Optional)</label>
+        <div className="p-5 rounded-xl bg-card border border-border space-y-3">
+          <label className="block font-semibold text-primary">Internal Operations Notes (Optional)</label>
           <input
             type="text"
             placeholder="Special handling instructions, rack shelf tags, RMA terms..."
             value={formData.notes}
             onChange={(e) => handleChange('notes', e.target.value)}
-            className="w-full rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-white"
+            className="w-full rounded-lg bg-control-inset border border-border px-3 py-2 text-on-control"
           />
         </div>
 
         {/* Submit Actions */}
-        <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-800">
+        <div className="flex items-center justify-end gap-3 pt-4 border-t border-border">
           <button
             type="button"
             onClick={() => onNavigate('/dashboard/inventory')}
-            className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium transition cursor-pointer"
+            className="px-4 py-2 rounded-lg bg-control hover:bg-control-hover text-secondary font-medium transition cursor-pointer"
           >
             Cancel
           </button>
           <button
             type="submit"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 font-semibold text-white transition shadow-sm cursor-pointer"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-accent-action hover:bg-accent-action-hover font-semibold text-on-accent transition shadow-sm cursor-pointer"
           >
             <Save className="w-4 h-4" />
             <span>{isEditing ? 'Save Product Changes' : 'Create Product Record'}</span>

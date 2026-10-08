@@ -19,7 +19,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   onNavigate,
   fullWidth = false,
 }) => {
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const { products } = useInventoryStore();
@@ -52,20 +52,22 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex">
+    <div className="min-h-screen bg-page text-slate-100 flex">
       {/* Sidebar */}
       <DashboardSidebar
         currentRoute={currentRoute}
+        onOpenSearch={() => setSearchOpen(true)}
         onNavigate={onNavigate}
-        isOpenMobile={mobileMenuOpen}
-        onCloseMobile={() => setMobileMenuOpen(false)}
+        sidebarOpen={sidebarOpen}
+        onCloseSidebar={() => setSidebarOpen(false)}
       />
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 lg:pl-64">
+      <div className="flex-1 flex flex-col min-w-0">
         {/* Top Header */}
         <DashboardHeader
-          onOpenMobileMenu={() => setMobileMenuOpen(true)}
+          sidebarOpen={sidebarOpen}
+          onOpenSidebar={() => setSidebarOpen(true)}
           onOpenSearch={() => setSearchOpen(true)}
           onOpenScanner={() => setScannerOpen(true)}
           onNavigate={onNavigate}

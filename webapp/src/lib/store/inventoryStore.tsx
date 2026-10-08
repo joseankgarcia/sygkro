@@ -93,7 +93,7 @@ const InventoryStoreContext = createContext<InventoryStoreContextType | undefine
 
 const EMPTY_ORGANIZATION = {
   id: '',
-  name: 'Catering Inventory',
+  name: 'Inventory Management & Catering System',
   slug: 'catering-inventory',
   currency: 'USD',
   default_reorder_level: 0,
