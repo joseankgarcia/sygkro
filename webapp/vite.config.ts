@@ -5,10 +5,16 @@ import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
-  console.log('[Build] Supabase environment:', {
-    urlPresent: Boolean(process.env.VITE_SUPABASE_URL),
-    keyPresent: Boolean(process.env.VITE_SUPABASE_PUBLISHABLE_KEY),
-  });
+  console.log('[Build] Supabase validation:', {
+  urlPresent: Boolean(process.env.VITE_SUPABASE_URL),
+  keyPresent: Boolean(process.env.VITE_SUPABASE_PUBLISHABLE_KEY),
+  urlUsesHttps: (
+    process.env.VITE_SUPABASE_URL || ''
+  ).trim().startsWith('https://'),
+  urlContainsPlaceholder: (
+    process.env.VITE_SUPABASE_URL || ''
+  ).includes('your-project'),
+});
   return {
     plugins: [
       react(),
