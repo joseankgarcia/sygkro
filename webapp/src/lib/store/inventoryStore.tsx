@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import {
   Organization,
   Profile,
@@ -12,7 +12,7 @@ import {
   MovementType,
   Role,
 } from '@/types/inventory';
-import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase/client';
+import { getSupabaseClient, isSupabaseConfigured, supabaseConfigurationError } from '@/lib/supabase/client';
 
 interface InventoryStoreContextType {
   // State
@@ -28,6 +28,8 @@ interface InventoryStoreContextType {
   auditLogs: AuditLog[];
   isLoaded: boolean;
   isSupabaseActive: boolean;
+  inventoryError: string | null;
+  reloadInventory: () => Promise<void>;
 
   // Actions
   switchUser: (userId: string) => void;
@@ -109,6 +111,7 @@ const EMPTY_USER = {
   last_name: '',
   role: 'viewer',
   is_active: true,
+  status: 'active',
   created_at: '',
   updated_at: '',
 } as Profile;
@@ -143,6 +146,9 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
   const [isSupabaseActive, setIsSupabaseActive] = useState(Boolean(isSupabaseConfigured));
+  const [inventoryError, setInventoryError] = useState<string | null>(null);
+  const [authRevision, setAuthRevision] = useState(0);
+  const loadSequence = useRef(0);
 
   /*
    * IMPORTANT:
@@ -158,7 +164,9 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
    */
 
   const loadSupabaseData = useCallback(async () => {
+    const sequence = ++loadSequence.current;
     setIsLoaded(false);
+    setInventoryError(null);
 
     // Remove any stale StockFlow browser data left by the old application.
     try {
@@ -171,6 +179,7 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
 
     if (!supabase || !isSupabaseConfigured) {
       console.error('Supabase is not configured. Check the Vercel environment variables.');
+      setInventoryError(supabaseConfigurationError);
       setIsSupabaseActive(false);
       setProducts([]);
       setCategories([]);
@@ -184,6 +193,12 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
     try {
       setIsSupabaseActive(true);
 
+      // The shared client attaches this session's access token to all reads.
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      if (sequence !== loadSequence.current) return;
+      if (sessionError) throw sessionError;
+      if (!session) throw new Error('Sign in with Supabase to load inventory. No authenticated session is available.');
+
       const [
         categoriesResult,
         locationsResult,
@@ -193,10 +208,12 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
       ] = await Promise.all([
         supabase.from('categories').select('*'),
         supabase.from('location_paths').select('*'),
-        supabase.from('inventory_current').select('*'),
+        supabase.schema('public').from('inventory_current').select('*'),
         supabase.from('app_users').select('*'),
         supabase.from('current_user_access').select('*').maybeSingle(),
       ]);
+
+      if (sequence !== loadSequence.current) return;
 
       if (categoriesResult.error) {
         console.error('Failed to load categories:', categoriesResult.error);
@@ -208,6 +225,7 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
 
       if (inventoryResult.error) {
         console.error('Failed to load inventory:', inventoryResult.error);
+        setInventoryError(`Unable to load inventory (${inventoryResult.error.code}): ${inventoryResult.error.message}`);
       }
 
       if (usersResult.error) {
@@ -261,6 +279,15 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
           category_id: row.category_id ?? undefined,
           supplier_id: '',
           location_id: row.location_id ?? undefined,
+          location: {
+            id: String(row.location_id),
+            organization_id: '',
+            name: String(row.location_name ?? ''),
+            code: String(row.location_code ?? ''),
+            description: String(row.location_path ?? ''),
+            created_at: '',
+            updated_at: '',
+          },
           unit: String(
             row.uom_code ??
               row.uom_name ??
@@ -302,6 +329,7 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
           last_name: String(row.last_name ?? name.lastName),
           role: normalizeRole(row.role_code ?? row.role),
           is_active: row.is_active !== false,
+          status: row.is_active === false ? 'suspended' : 'active',
           created_at: row.created_at ?? '',
           updated_at: row.updated_at ?? row.created_at ?? '',
         } as Profile;
@@ -321,11 +349,13 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
           last_name: String(row.last_name ?? name.lastName),
           role: normalizeRole(row.role_code ?? row.role),
           is_active: row.is_active !== false,
+          status: row.is_active === false ? 'suspended' : 'active',
           created_at: row.created_at ?? '',
           updated_at: row.updated_at ?? row.created_at ?? '',
         } as Profile;
       } else {
         const authResult = await supabase.auth.getUser();
+        if (sequence !== loadSequence.current) return;
         const authUser = authResult.data.user;
 
         if (authUser) {
@@ -365,7 +395,9 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
       setTransfers([]);
       setAuditLogs([]);
     } catch (error) {
+      if (sequence !== loadSequence.current) return;
       console.error('Failed to load Supabase catering data:', error);
+      setInventoryError(error instanceof Error ? error.message : 'Unable to load inventory. Check your connection and try again.');
       setIsSupabaseActive(false);
       setProducts([]);
       setCategories([]);
@@ -373,13 +405,30 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
       setUsers([]);
       setCurrentUser(EMPTY_USER);
     } finally {
-      setIsLoaded(true);
+      if (sequence === loadSequence.current) setIsLoaded(true);
     }
   }, [supabase]);
 
   useEffect(() => {
     void loadSupabaseData();
-  }, [loadSupabaseData]);
+    return () => { ++loadSequence.current; };
+  }, [loadSupabaseData, authRevision]);
+
+  useEffect(() => {
+    if (!supabase) return;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(() => {
+      // Defer reads to the effect: never await Supabase calls in this callback.
+      ++loadSequence.current;
+      setProducts([]);
+      setCategories([]);
+      setLocations([]);
+      setUsers([]);
+      setCurrentUser(EMPTY_USER);
+      setIsLoaded(false);
+      setAuthRevision((revision) => revision + 1);
+    });
+    return () => subscription.unsubscribe();
+  }, [supabase]);
 
   // Temporary UI compatibility helper.
   // This only updates local state. Authorization is enforced by Supabase/RLS.
@@ -428,7 +477,7 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
         ...p,
         category: categories.find((c) => c.id === p.category_id),
         supplier: suppliers.find((s) => s.id === p.supplier_id),
-        location: locations.find((l) => l.id === p.location_id),
+        location: locations.find((l) => l.id === p.location_id) ?? p.location,
       };
     },
     [categories, suppliers, locations]
@@ -1403,6 +1452,8 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
         auditLogs,
         isLoaded,
         isSupabaseActive,
+        inventoryError,
+        reloadInventory: loadSupabaseData,
         switchUser,
         addProduct,
         updateProduct,

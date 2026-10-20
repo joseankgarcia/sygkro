@@ -29,7 +29,8 @@ export default defineConfig(() => {
           // precache glob unexpectedly resolves to zero files.
           runtimeCaching: [
             {
-              urlPattern: /^https?:\/\/.*/i,
+              // Authenticated Supabase responses must never enter a shared cache.
+              urlPattern: ({ url }) => url.origin === self.location.origin,
               handler: 'NetworkFirst',
               options: {
                 cacheName: 'catering-runtime-cache',

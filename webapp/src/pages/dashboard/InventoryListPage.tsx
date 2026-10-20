@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Package,
   Plus,
@@ -47,6 +47,9 @@ export const InventoryListPage: React.FC<InventoryListPageProps> = ({
     exportToCSV,
     importFromCSV,
     currentUser,
+    isLoaded,
+    inventoryError,
+    reloadInventory,
   } = useInventoryStore();
 
   // Filters state
@@ -163,6 +166,12 @@ export const InventoryListPage: React.FC<InventoryListPageProps> = ({
 
   // Paginated records
   const totalPages = Math.max(1, Math.ceil(filteredProducts.length / pageSize));
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, selectedCategory, selectedSupplier, selectedLocation, stockStatus, productStatus]);
+  useEffect(() => {
+    setCurrentPage((page) => Math.min(page, totalPages));
+  }, [totalPages]);
   const paginatedProducts = useMemo(() => {
     const start = (currentPage - 1) * pageSize;
     return filteredProducts.slice(start, start + pageSize);
@@ -566,12 +575,23 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
               </tr>
             </thead>
             <tbody className="divide-y divide-border/60">
-              {paginatedProducts.length === 0 ? (
+              {!isLoaded ? (
+                <tr>
+                  <td colSpan={10} className="p-8 text-center text-muted" role="status">Loading inventory...</td>
+                </tr>
+              ) : inventoryError ? (
+                <tr>
+                  <td colSpan={10} className="p-8 text-center">
+                    <p role="alert" className="text-danger">{inventoryError}</p>
+                    <button onClick={() => void reloadInventory()} className="mt-3 text-accent hover:underline">Retry</button>
+                  </td>
+                </tr>
+              ) : paginatedProducts.length === 0 ? (
                 <tr>
                   <td colSpan={10} className="p-8 text-center text-muted-subtle">
                     <Package className="w-8 h-8 mx-auto mb-2 text-disabled" />
-                    <p className="font-medium text-muted">No inventory products match criteria</p>
-                    <p className="text-[11px] mt-1">Try broadening your search or resetting filters.</p>
+                    <p className="font-medium text-muted">{products.length ? 'No inventory products match criteria' : 'No inventory is visible to your account'}</p>
+                    <p className="text-[11px] mt-1">{products.length ? 'Try broadening your search or resetting filters.' : 'If stock is expected, ask an administrator to verify your active user role and inventory read permissions.'}</p>
                   </td>
                 </tr>
               ) : (
@@ -580,12 +600,12 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                   const isLow = p.quantity > 0 && p.quantity <= p.reorder_level;
                   const isOut = p.quantity <= 0;
                   const cat = categories.find((c) => c.id === p.category_id);
-                  const loc = locations.find((l) => l.id === p.location_id);
+                  const loc = p.location;
                   const totalVal = p.quantity * p.cost;
 
                   return (
                     <tr
-                      key={p.id}
+                      key={`${p.id}:${p.location_id}:${p.unit}`}
                       className={`hover:bg-card-hover/50 transition ${
                         isSelected ? 'bg-accent-surface/20' : ''
                       }`}
@@ -644,7 +664,7 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                       <td className="p-3 hidden lg:table-cell">
                         {loc ? (
                           <span className="font-mono text-location text-[11px] px-1.5 py-0.5 rounded bg-location-fill/10 border border-location-border/20">
-                            {loc.code}
+                            {loc.name || loc.code}
                           </span>
                         ) : (
                           <span className="text-muted-subtle">—</span>

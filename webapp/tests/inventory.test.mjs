@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { readFile } from 'node:fs/promises';
+import { test } from 'node:test';
+import { transform } from 'esbuild';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+
+// Render the real inventory page with controlled store results, without network access.
+const source = await readFile(new URL('../src/pages/dashboard/InventoryListPage.tsx', import.meta.url), 'utf8');
+const bundle = await transform(source.replace(
+  "import { useInventoryStore } from '@/lib/store/inventoryStore';",
+  'const useInventoryStore = () => globalThis.__inventoryTestStore;',
+), { loader: 'tsx', format: 'cjs', jsx: 'transform' });
+const module = { exports: {} };
+new Function('require', 'module', 'exports', bundle.code)(createRequire(import.meta.url), module, module.exports);
+const { InventoryListPage } = module.exports;
+
+const product = {
+  id: 'test-product', name: 'Disposable Cups', sku: 'PG-000001',
+  quantity: 24.5, unit: 'CASE', status: 'active', cost: 0,
+  reorder_level: 0, location_id: 'test-location',
+  location: { id: 'test-location', name: 'Main Store', code: 'MAIN' },
+};
+
+function render(overrides = {}) {
+  globalThis.__inventoryTestStore = {
+    products: [], categories: [], suppliers: [], locations: [],
+    currentUser: { role: 'viewer' }, isLoaded: true, inventoryError: null,
+    ...overrides,
+  };
+  return renderToStaticMarkup(React.createElement(InventoryListPage, { onNavigate() {} }));
+}
+
+test('shows active inventory name, location, decimal quantity and UOM with default filters', () => {
+  // The joined view location must render even if the separate location read is empty.
+  const html = render({ products: [product] });
+  for (const value of ['Disposable Cups', 'Main Store', '24.5', 'CASE']) assert.ok(html.includes(value), value);
+  assert.ok(!html.includes('No inventory products match criteria'));
+  assert.ok(!html.includes('Add Product'), 'viewer role controls remain in place');
+});
+
+test('shows loading instead of an empty state', () => {
+  const html = render({ isLoaded: false });
+  assert.ok(html.includes('Loading inventory...'));
+  assert.ok(!html.includes('No inventory is visible'));
+});
+
+test('shows a query error and retry instead of an empty state', () => {
+  const html = render({ inventoryError: 'Unable to load inventory (42501): permission denied' });
+  assert.ok(html.includes('role="alert"'));
+  assert.ok(html.includes('42501'));
+  assert.ok(html.includes('Retry'));
+  assert.ok(!html.includes('No inventory is visible'));
+});
+
+test('distinguishes zero visible rows from rows excluded by filters', () => {
+  assert.ok(render().includes('No inventory is visible to your account'));
+  const html = render({ products: [{ ...product, status: 'archived' }] });
+  assert.ok(html.includes('No inventory products match criteria'));
+  assert.ok(!html.includes('Disposable Cups'));
+});
