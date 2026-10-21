@@ -32,7 +32,9 @@ interface InventoryStoreContextType {
   reloadInventory: () => Promise<void>;
 
   // Actions
-  switchUser: (userId: string) => void;
+  permissions: string[];
+  hasPermission: (permission: string) => boolean;
+  signOut: () => Promise<void>;
   addProduct: (
     product: Omit<Product, 'id' | 'created_at' | 'updated_at' | 'organization_id'>
   ) => { success: boolean; error?: string; product?: Product };
@@ -78,7 +80,6 @@ interface InventoryStoreContextType {
   updateLocation: (id: string, loc: Partial<Location>) => { success: boolean; error?: string };
   deleteLocation: (id: string) => { success: boolean; error?: string };
 
-  updateUserRole: (userId: string, newRole: Role) => { success: boolean; error?: string };
   updateOrganization: (data: Partial<Organization>) => void;
 
   exportToCSV: (filteredProducts?: Product[]) => void;
@@ -119,6 +120,7 @@ const EMPTY_USER = {
 const normalizeRole = (role: string | null | undefined): Role => {
   if (role === 'admin') return 'admin' as Role;
   if (role === 'manager') return 'manager' as Role;
+  if (role === 'guest') return 'guest' as Role;
   if (role === 'staff') return 'staff' as Role;
   return 'viewer' as Role;
 };
@@ -135,6 +137,7 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
   const supabase = getSupabaseClient();
 
   const [organization, setOrganization] = useState<Organization>(EMPTY_ORGANIZATION);
+  const [permissions, setPermissions] = useState<string[]>([]);
   const [users, setUsers] = useState<Profile[]>([]);
   const [currentUser, setCurrentUser] = useState<Profile>(EMPTY_USER);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -149,6 +152,32 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
   const [inventoryError, setInventoryError] = useState<string | null>(null);
   const [authRevision, setAuthRevision] = useState(0);
   const loadSequence = useRef(0);
+
+  const clearAccountState = useCallback(() => {
+    ++loadSequence.current;
+    setPermissions([]);
+    setOrganization(EMPTY_ORGANIZATION);
+    setUsers([]);
+    setCurrentUser(EMPTY_USER);
+    setProducts([]);
+    setCategories([]);
+    setLocations([]);
+    setSuppliers([]);
+    setMovements([]);
+    setTransfers([]);
+    setAuditLogs([]);
+    setInventoryError(null);
+  }, []);
+
+  const signOut = useCallback(async () => {
+    if (!supabase) throw new Error(supabaseConfigurationError);
+    const { error } = await supabase.auth.signOut();
+    if (error) throw error;
+    clearAccountState();
+    setIsLoaded(true);
+  }, [supabase, clearAccountState]);
+
+  const hasPermission = (permission: string) => Boolean(currentUser.id) && currentUser.status === 'active' && permissions.includes(permission);
 
   /*
    * IMPORTANT:
@@ -180,6 +209,11 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
     if (!supabase || !isSupabaseConfigured) {
       console.error('Supabase is not configured. Check the Vercel environment variables.');
       setInventoryError(supabaseConfigurationError);
+      setPermissions([]);
+      setSuppliers([]);
+      setMovements([]);
+      setTransfers([]);
+      setAuditLogs([]);
       setIsSupabaseActive(false);
       setProducts([]);
       setCategories([]);
@@ -198,19 +232,23 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
       if (sequence !== loadSequence.current) return;
       if (sessionError) throw sessionError;
       if (!session) throw new Error('Sign in with Supabase to load inventory. No authenticated session is available.');
+      const currentAccessResult = await supabase.from('current_user_access').select('*').maybeSingle();
+      if (sequence !== loadSequence.current) return;
+      if (currentAccessResult.error) throw currentAccessResult.error;
+      if (!currentAccessResult.data || currentAccessResult.data.user_id !== session.user.id || currentAccessResult.data.is_active !== true) {
+        throw new Error('Your application account is disabled or unavailable. Contact an administrator.');
+      }
 
       const [
         categoriesResult,
         locationsResult,
         inventoryResult,
         usersResult,
-        currentAccessResult,
       ] = await Promise.all([
         supabase.from('categories').select('*'),
         supabase.from('location_paths').select('*'),
         supabase.schema('public').from('inventory_current').select('*'),
-        supabase.from('app_users').select('*'),
-        supabase.from('current_user_access').select('*').maybeSingle(),
+        supabase.from('app_users').select('*').eq('user_id', session.user.id),
       ]);
 
       if (sequence !== loadSequence.current) return;
@@ -230,10 +268,6 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
 
       if (usersResult.error) {
         console.error('Failed to load users:', usersResult.error);
-      }
-
-      if (currentAccessResult.error) {
-        console.error('Failed to load current user access:', currentAccessResult.error);
       }
 
       const mappedCategories: Category[] = (categoriesResult.data ?? [])
@@ -335,52 +369,18 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
         } as Profile;
       });
 
-      let mappedCurrentUser = EMPTY_USER;
-
-      if (currentAccessResult.data) {
-        const row: any = currentAccessResult.data;
-        const name = splitDisplayName(row.display_name ?? row.full_name);
-
-        mappedCurrentUser = {
-          id: String(row.user_id ?? row.id ?? ''),
-          organization_id: '',
-          email: String(row.email ?? ''),
-          first_name: String(row.first_name ?? name.firstName),
-          last_name: String(row.last_name ?? name.lastName),
-          role: normalizeRole(row.role_code ?? row.role),
-          is_active: row.is_active !== false,
-          status: row.is_active === false ? 'suspended' : 'active',
-          created_at: row.created_at ?? '',
-          updated_at: row.updated_at ?? row.created_at ?? '',
-        } as Profile;
-      } else {
-        const authResult = await supabase.auth.getUser();
-        if (sequence !== loadSequence.current) return;
-        const authUser = authResult.data.user;
-
-        if (authUser) {
-          const existing = mappedUsers.find((user) => user.id === authUser.id);
-
-          if (existing) {
-            mappedCurrentUser = existing;
-          } else {
-            const metadataName =
-              authUser.user_metadata?.display_name ??
-              authUser.user_metadata?.full_name ??
-              authUser.email ??
-              '';
-            const name = splitDisplayName(metadataName);
-
-            mappedCurrentUser = {
-              ...EMPTY_USER,
-              id: authUser.id,
-              email: authUser.email ?? '',
-              first_name: name.firstName,
-              last_name: name.lastName,
-            } as Profile;
-          }
-        }
-      }
+      const row = currentAccessResult.data;
+      const name = splitDisplayName(row.display_name);
+      const mappedCurrentUser: Profile = {
+        ...EMPTY_USER,
+        id: row.user_id,
+        email: row.email ?? session.user.email ?? '',
+        first_name: name.firstName,
+        last_name: name.lastName,
+        role: normalizeRole(row.role_code),
+        status: 'active',
+      };
+      setPermissions(Array.isArray(row.permissions) ? row.permissions : []);
 
       setCategories(mappedCategories);
       setLocations(mappedLocations);
@@ -397,6 +397,12 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
     } catch (error) {
       if (sequence !== loadSequence.current) return;
       console.error('Failed to load Supabase catering data:', error);
+      setPermissions([]);
+      setOrganization(EMPTY_ORGANIZATION);
+      setSuppliers([]);
+      setMovements([]);
+      setTransfers([]);
+      setAuditLogs([]);
       setInventoryError(error instanceof Error ? error.message : 'Unable to load inventory. Check your connection and try again.');
       setIsSupabaseActive(false);
       setProducts([]);
@@ -418,29 +424,12 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
     if (!supabase) return;
     const { data: { subscription } } = supabase.auth.onAuthStateChange(() => {
       // Defer reads to the effect: never await Supabase calls in this callback.
-      ++loadSequence.current;
-      setProducts([]);
-      setCategories([]);
-      setLocations([]);
-      setUsers([]);
-      setCurrentUser(EMPTY_USER);
+      clearAccountState();
       setIsLoaded(false);
       setAuthRevision((revision) => revision + 1);
     });
     return () => subscription.unsubscribe();
-  }, [supabase]);
-
-  // Temporary UI compatibility helper.
-  // This only updates local state. Authorization is enforced by Supabase/RLS.
-  const switchUser = useCallback(
-    (userId: string) => {
-      const user = users.find((u) => u.id === userId);
-      if (user) {
-        setCurrentUser(user);
-      }
-    },
-    [users]
-  );
+  }, [supabase, clearAccountState]);
 
   // Temporary in-memory audit helper while the UI write-side is migrated.
   const logAudit = useCallback(
@@ -498,7 +487,7 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
 
   const addProduct = useCallback(
     (productData: Omit<Product, 'id' | 'created_at' | 'updated_at' | 'organization_id'>) => {
-      if (currentUser.role === 'viewer') {
+      if ((currentUser.role === 'viewer' || currentUser.role === 'guest')) {
         return {
           success: false,
           error: 'Viewer role does not have permission to add products.',
@@ -573,7 +562,7 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
 
   const updateProduct = useCallback(
     (id: string, updates: Partial<Product>) => {
-      if (currentUser.role === 'viewer') {
+      if ((currentUser.role === 'viewer' || currentUser.role === 'guest')) {
         return {
           success: false,
           error: 'Viewer role does not have permission to edit products.',
@@ -715,7 +704,7 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
       reference?: string;
       location_id?: string;
     }) => {
-      if (currentUser.role === 'viewer') {
+      if ((currentUser.role === 'viewer' || currentUser.role === 'guest')) {
         return {
           success: false,
           error: 'Viewer role cannot record inventory movements.',
@@ -820,7 +809,7 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
       destination_location_id: string;
       quantity: number;
     }) => {
-      if (currentUser.role === 'viewer') {
+      if ((currentUser.role === 'viewer' || currentUser.role === 'guest')) {
         return {
           success: false,
           error: 'Viewer role cannot initiate transfers.',
@@ -881,7 +870,7 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
 
   const completeTransfer = useCallback(
     (id: string) => {
-      if (currentUser.role === 'viewer') {
+      if ((currentUser.role === 'viewer' || currentUser.role === 'guest')) {
         return {
           success: false,
           error: 'Permission denied.',
@@ -997,7 +986,7 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
 
   const addCategory = useCallback(
     (cat: { name: string; description?: string }) => {
-      if (currentUser.role === 'viewer' || currentUser.role === 'staff') {
+      if ((currentUser.role === 'viewer' || currentUser.role === 'guest') || currentUser.role === 'staff') {
         return {
           success: false,
           error: 'Only Admins and Managers can add categories.',
@@ -1043,7 +1032,7 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
 
   const updateCategory = useCallback(
     (id: string, cat: { name: string; description?: string }) => {
-      if (currentUser.role === 'viewer' || currentUser.role === 'staff') {
+      if ((currentUser.role === 'viewer' || currentUser.role === 'guest') || currentUser.role === 'staff') {
         return {
           success: false,
           error: 'Permission denied.',
@@ -1102,7 +1091,7 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
   // These compatibility functions only preserve existing page contracts.
   const addSupplier = useCallback(
     (sup: Omit<Supplier, 'id' | 'created_at' | 'updated_at' | 'organization_id'>) => {
-      if (currentUser.role === 'viewer' || currentUser.role === 'staff') {
+      if ((currentUser.role === 'viewer' || currentUser.role === 'guest') || currentUser.role === 'staff') {
         return {
           success: false,
           error: 'Only Admins and Managers can add suppliers.',
@@ -1139,7 +1128,7 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
 
   const updateSupplier = useCallback(
     (id: string, updates: Partial<Supplier>) => {
-      if (currentUser.role === 'viewer' || currentUser.role === 'staff') {
+      if ((currentUser.role === 'viewer' || currentUser.role === 'guest') || currentUser.role === 'staff') {
         return {
           success: false,
           error: 'Permission denied.',
@@ -1292,47 +1281,6 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
     [currentUser, products, logAudit]
   );
 
-  const updateUserRole = useCallback(
-    (userId: string, newRole: Role) => {
-      if (currentUser.role !== 'admin') {
-        return {
-          success: false,
-          error: 'Only Administrators can modify user roles.',
-        };
-      }
-
-      setUsers((prev) =>
-        prev.map((u) =>
-          u.id === userId
-            ? {
-                ...u,
-                role: newRole,
-                updated_at: new Date().toISOString(),
-              }
-            : u
-        )
-      );
-
-      if (currentUser.id === userId) {
-        setCurrentUser((prev) => ({
-          ...prev,
-          role: newRole,
-        }));
-      }
-
-      logAudit(
-        'USER_ROLE_CHANGED_LOCAL_ONLY',
-        'profile',
-        userId,
-        {},
-        { role: newRole }
-      );
-
-      return { success: true };
-    },
-    [currentUser, logAudit]
-  );
-
   const updateOrganization = useCallback(
     (data: Partial<Organization>) => {
       if (currentUser.role !== 'admin') return;
@@ -1454,7 +1402,9 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
         isSupabaseActive,
         inventoryError,
         reloadInventory: loadSupabaseData,
-        switchUser,
+        permissions,
+        hasPermission,
+        signOut,
         addProduct,
         updateProduct,
         archiveProduct,
@@ -1472,7 +1422,6 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
         addLocation,
         updateLocation,
         deleteLocation,
-        updateUserRole,
         updateOrganization,
         exportToCSV,
         importFromCSV,

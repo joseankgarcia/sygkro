@@ -73,7 +73,7 @@ export const LocationsPage: React.FC<LocationsPageProps> = ({ onNavigate }) => {
           </p>
         </div>
 
-        {currentUser.role !== 'viewer' && (
+        {(currentUser.role !== 'viewer' && currentUser.role !== 'guest') && (
           <button
             onClick={handleOpenNew}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent-action hover:bg-accent-action-hover text-on-accent font-medium transition cursor-pointer"
@@ -103,7 +103,7 @@ export const LocationsPage: React.FC<LocationsPageProps> = ({ onNavigate }) => {
                     </span>
                     <span className="font-bold text-primary text-sm">{loc.name}</span>
                   </div>
-                  {currentUser.role !== 'viewer' && (
+                  {(currentUser.role !== 'viewer' && currentUser.role !== 'guest') && (
                     <div className="flex items-center gap-1">
                       <button
                         onClick={() => handleOpenEdit(loc)}

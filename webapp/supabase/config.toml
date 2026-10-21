@@ -1,0 +1,6 @@
+project_id = "sygkro"
+
+[functions.admin-users]
+# The handler validates every bearer token with Auth getUser(), including when
+# projects use asymmetric signing keys unsupported by the legacy gateway check.
+verify_jwt = false

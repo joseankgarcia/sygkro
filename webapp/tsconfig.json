@@ -1,5 +1,5 @@
 {
-  "exclude": ["node_modules", "dev-archive"],
+  "exclude": ["node_modules", "dev-archive", "supabase/functions/admin-users/index.ts"],
   "compilerOptions": {
     "target": "ES2022",
     "experimentalDecorators": true,

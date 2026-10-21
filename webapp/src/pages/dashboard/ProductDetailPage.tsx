@@ -154,7 +154,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         </button>
 
         <div className="flex items-center gap-2">
-          {currentUser.role !== 'viewer' && (
+          {(currentUser.role !== 'viewer' && currentUser.role !== 'guest') && (
             <>
               <button
                 onClick={() => {

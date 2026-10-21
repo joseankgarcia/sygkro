@@ -327,7 +327,7 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
           </button>
 
           {/* Import CSV */}
-          {currentUser.role !== 'viewer' && (
+          {(currentUser.role !== 'viewer' && currentUser.role !== 'guest') && (
             <button
               onClick={() => setIsImportOpen(true)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-control hover:bg-control-hover text-secondary-strong text-xs font-medium border border-border-strong transition cursor-pointer"
@@ -338,7 +338,7 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
           )}
 
           {/* Add Product button */}
-          {currentUser.role !== 'viewer' && (
+          {(currentUser.role !== 'viewer' && currentUser.role !== 'guest') && (
             <button
               onClick={() => onNavigate('/dashboard/inventory/new')}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent-action hover:bg-accent-action-hover text-on-accent text-xs sm:text-sm font-medium transition cursor-pointer shadow-sm"
@@ -505,7 +505,7 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
             >
               Export Selected
             </button>
-            {currentUser.role !== 'viewer' && (
+            {(currentUser.role !== 'viewer' && currentUser.role !== 'guest') && (
               <button
                 onClick={handleBulkArchive}
                 className="px-2.5 py-1 rounded bg-warning-surface/60 hover:bg-warning-surface-strong border border-warning-border-muted/80 text-warning-subtle"
@@ -710,7 +710,7 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                       <td className="p-3 text-right">
                         <div className="flex items-center justify-end gap-1">
                           {/* Quick Adjust Button */}
-                          {currentUser.role !== 'viewer' && (
+                          {(currentUser.role !== 'viewer' && currentUser.role !== 'guest') && (
                             <button
                               onClick={() => {
                                 setQuickStockProduct(p);

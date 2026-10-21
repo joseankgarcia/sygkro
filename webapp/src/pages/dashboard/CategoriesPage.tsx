@@ -70,7 +70,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ onNavigate }) =>
           </p>
         </div>
 
-        {currentUser.role !== 'viewer' && (
+        {(currentUser.role !== 'viewer' && currentUser.role !== 'guest') && (
           <button
             onClick={handleOpenNew}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent-action hover:bg-accent-action-hover text-on-accent font-medium transition cursor-pointer"
@@ -98,7 +98,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ onNavigate }) =>
                     <Layers className="w-4 h-4 text-accent" />
                     {c.name}
                   </span>
-                  {currentUser.role !== 'viewer' && (
+                  {(currentUser.role !== 'viewer' && currentUser.role !== 'guest') && (
                     <div className="flex items-center gap-1">
                       <button
                         onClick={() => handleOpenEdit(c)}

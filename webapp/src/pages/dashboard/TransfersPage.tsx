@@ -81,7 +81,7 @@ export const TransfersPage: React.FC<TransfersPageProps> = ({ onNavigate }) => {
           </p>
         </div>
 
-        {currentUser.role !== 'viewer' && (
+        {(currentUser.role !== 'viewer' && currentUser.role !== 'guest') && (
           <button
             onClick={() => setModalOpen(true)}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent-action hover:bg-accent-action-hover text-on-accent font-medium transition cursor-pointer"
@@ -164,7 +164,7 @@ export const TransfersPage: React.FC<TransfersPageProps> = ({ onNavigate }) => {
                       <td className="p-3 text-secondary">{t.performer_name || 'System Operator'}</td>
 
                       <td className="p-3 text-right">
-                        {currentUser.role !== 'viewer' && (t.status === 'pending' || t.status === 'in_transit') && (
+                        {(currentUser.role !== 'viewer' && currentUser.role !== 'guest') && (t.status === 'pending' || t.status === 'in_transit') && (
                           <div className="flex items-center justify-end gap-1.5">
                             <button
                               onClick={() => completeTransfer(t.id)}

@@ -1,4 +1,4 @@
-export type Role = 'admin' | 'manager' | 'staff' | 'viewer';
+export type Role = 'admin' | 'manager' | 'staff' | 'viewer' | 'guest';
 
 export type ProductStatus = 'active' | 'archived' | 'discontinued';
 

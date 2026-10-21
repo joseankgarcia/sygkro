@@ -46,6 +46,14 @@ test('shows loading instead of an empty state', () => {
   assert.ok(!html.includes('No inventory is visible'));
 });
 
+test('database guest role retains read-only inventory controls', () => {
+  const html = render({ products: [product], currentUser: { role: 'guest' } });
+  assert.ok(html.includes('Disposable Cups'));
+  assert.ok(!html.includes('Add Product'));
+  assert.ok(!html.includes('Import CSV'));
+  assert.ok(!html.includes('Edit Product'));
+});
+
 test('shows a query error and retry instead of an empty state', () => {
   const html = render({ inventoryError: 'Unable to load inventory (42501): permission denied' });
   assert.ok(html.includes('role="alert"'));

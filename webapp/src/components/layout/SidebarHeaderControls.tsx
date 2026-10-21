@@ -15,7 +15,7 @@ export const SidebarHeaderControls: React.FC<SidebarHeaderControlsProps> = ({
   onOpenSearch,
   onNavigate,
 }) => {
-  const { products } = useInventoryStore();
+  const { products, hasPermission } = useInventoryStore();
   const [showNotifMenu, setShowNotifMenu] = useState(false);
   const headerActionClass = sidebarOpen
     ? 'p-2 rounded-lg text-sidebar-text hover:text-sidebar-text-active hover:bg-control-hover transition cursor-pointer'
@@ -128,7 +128,7 @@ export const SidebarHeaderControls: React.FC<SidebarHeaderControlsProps> = ({
           )}
         </div>
 
-        <button
+        {hasPermission('iam.manage') && (<button
           type="button"
           onClick={() => handleNav('/dashboard/settings')}
           aria-label="Open settings"
@@ -136,7 +136,7 @@ export const SidebarHeaderControls: React.FC<SidebarHeaderControlsProps> = ({
           className={headerActionClass}
         >
           <Settings className="w-4 h-4" />
-        </button>
+        </button>)}
         <button
           type="button"
           onClick={() => {
