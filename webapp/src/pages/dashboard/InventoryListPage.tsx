@@ -80,6 +80,7 @@ export const InventoryListPage: React.FC<InventoryListPageProps> = ({
   const [movementReason, setMovementReason] = useState('');
   const [movementRef, setMovementRef] = useState('');
   const [movementError, setMovementError] = useState<string | null>(null);
+  const [isSavingMovement, setIsSavingMovement] = useState(false);
 
   // CSV Import Modal state
   const [isImportOpen, setIsImportOpen] = useState(false);
@@ -207,12 +208,13 @@ export const InventoryListPage: React.FC<InventoryListPageProps> = ({
     }
   };
 
-  const handleExecuteQuickStock = (e: React.FormEvent) => {
+  const handleExecuteQuickStock = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!quickStockProduct) return;
     setMovementError(null);
+    setIsSavingMovement(true);
 
-    const res = recordMovement({
+    const res = await recordMovement({
       product_id: quickStockProduct.id,
       movement_type: movementType,
       quantity: movementQty,
@@ -227,6 +229,7 @@ export const InventoryListPage: React.FC<InventoryListPageProps> = ({
     } else {
       setMovementError(res.error || 'Failed to record movement');
     }
+    setIsSavingMovement(false);
   };
 
   // CSV Import handlers
@@ -876,9 +879,10 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                 </button>
                 <button
                   type="submit"
+                  disabled={isSavingMovement}
                   className="px-4 py-2 rounded-lg bg-accent-action hover:bg-accent-action-hover text-xs font-semibold text-on-accent"
                 >
-                  Commit Ledger Movement
+                  {isSavingMovement ? 'Saving...' : 'Commit Ledger Movement'}
                 </button>
               </div>
             </form>

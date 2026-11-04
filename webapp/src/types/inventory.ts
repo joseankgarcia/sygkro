@@ -82,6 +82,7 @@ export interface Product {
   category_id?: string;
   supplier_id?: string;
   location_id?: string;
+  uom_id?: number;
   unit: string;
   cost: number;
   selling_price: number;

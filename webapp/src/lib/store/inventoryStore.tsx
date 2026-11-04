@@ -49,14 +49,14 @@ interface InventoryStoreContextType {
     reason: string;
     reference?: string;
     location_id?: string;
-  }) => { success: boolean; error?: string };
+  }) => Promise<{ success: boolean; error?: string }>;
 
   initiateTransfer: (data: {
     product_id: string;
     source_location_id: string;
     destination_location_id: string;
     quantity: number;
-  }) => { success: boolean; error?: string };
+  }) => Promise<{ success: boolean; error?: string }>;
 
   completeTransfer: (id: string) => { success: boolean; error?: string };
   cancelTransfer: (id: string) => { success: boolean; error?: string };
@@ -243,11 +243,13 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
         categoriesResult,
         locationsResult,
         inventoryResult,
+        eventsResult,
         usersResult,
       ] = await Promise.all([
         supabase.from('categories').select('*'),
         supabase.from('location_paths').select('*'),
         supabase.schema('public').from('inventory_current').select('*'),
+        supabase.from('inventory_events').select('*'),
         supabase.from('app_users').select('*').eq('user_id', session.user.id),
       ]);
 
@@ -268,6 +270,11 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
 
       if (usersResult.error) {
         console.error('Failed to load users:', usersResult.error);
+      }
+
+      if (eventsResult.error) {
+        console.error('Failed to load inventory movements:', eventsResult.error);
+        setInventoryError(`Unable to load inventory movements (${eventsResult.error.code}): ${eventsResult.error.message}`);
       }
 
       const mappedCategories: Category[] = (categoriesResult.data ?? [])
@@ -313,6 +320,7 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
           category_id: row.category_id ?? undefined,
           supplier_id: '',
           location_id: row.location_id ?? undefined,
+          uom_id: row.uom_id == null ? undefined : Number(row.uom_id),
           location: {
             id: String(row.location_id),
             organization_id: '',
@@ -387,12 +395,73 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
       setProducts(mappedProducts);
       setUsers(mappedUsers);
       setCurrentUser(mappedCurrentUser);
+      const mappedMovements: InventoryMovement[] = ([...(eventsResult.data ?? [])] as any[])
+        .sort((a, b) => String(b.recorded_at ?? '').localeCompare(String(a.recorded_at ?? '')))
+        .map((row: any) => {
+        const eventType = String(row.event_type ?? '').toUpperCase();
+        let movementType: MovementType;
+        switch (eventType) {
+          case 'RECEIVE':
+            movementType = 'stock_in';
+            break;
+          case 'ISSUE':
+            movementType = 'stock_out';
+            break;
+          case 'COUNT':
+            movementType = 'adjustment';
+            break;
+          case 'TRANSFER_IN':
+          case 'TRANSFER_OUT':
+            movementType = 'transfer';
+            break;
+          default:
+            movementType = 'adjustment';
+        }
+        const quantityDelta = Number(row.quantity_delta ?? 0);
+        return {
+          id: String(row.event_id),
+          organization_id: '',
+          product_id: String(row.product_id),
+          location_id: String(row.location_id),
+          movement_type: movementType,
+          quantity: eventType === 'COUNT' ? Math.abs(quantityDelta) : Math.abs(quantityDelta),
+          quantity_before: Number(row.quantity_before ?? 0),
+          quantity_after: Number(row.quantity_after ?? 0),
+          reason: String(row.notes ?? row.reference ?? eventType.toLowerCase().replace('_', ' ')),
+          reference: row.reference ?? undefined,
+          performed_by: row.recorded_by ?? undefined,
+          created_at: String(row.recorded_at ?? row.inventory_date ?? ''),
+        } as InventoryMovement;
+      });
+      setMovements(mappedMovements);
+      const groupedTransfers = new Map<string, InventoryTransfer>();
+      for (const row of [...(eventsResult.data ?? [])] as any[]) {
+        if (!row.transfer_group_id) continue;
+        const groupId = String(row.transfer_group_id);
+        const transfer = groupedTransfers.get(groupId) ?? {
+          id: groupId,
+          organization_id: '',
+          product_id: String(row.product_id),
+          source_location_id: '',
+          destination_location_id: '',
+          quantity: 0,
+          status: 'completed' as const,
+          initiated_by: row.recorded_by ?? undefined,
+          created_at: String(row.recorded_at ?? row.inventory_date ?? ''),
+        };
+        if (String(row.event_type).toUpperCase() === 'TRANSFER_OUT') {
+          transfer.source_location_id = String(row.location_id);
+          transfer.quantity = Math.abs(Number(row.quantity_delta ?? 0));
+        } else if (String(row.event_type).toUpperCase() === 'TRANSFER_IN') {
+          transfer.destination_location_id = String(row.location_id);
+        }
+        groupedTransfers.set(groupId, transfer);
+      }
+      setTransfers([...groupedTransfers.values()]);
 
       // The normalized catering schema does not use the old StockFlow suppliers,
       // transfers, or movement tables directly.
       setSuppliers([]);
-      setMovements([]);
-      setTransfers([]);
       setAuditLogs([]);
     } catch (error) {
       if (sequence !== loadSequence.current) return;
@@ -696,7 +765,7 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
   );
 
   const recordMovement = useCallback(
-    (data: {
+    async (data: {
       product_id: string;
       movement_type: MovementType;
       quantity: number;
@@ -720,90 +789,68 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
         };
       }
 
-      const qty = Math.max(1, Math.floor(data.quantity));
+      const qty = Math.max(0, Number(data.quantity));
+      if (!Number.isFinite(qty)) {
+        return { success: false, error: 'Quantity must be a valid number.' };
+      }
       const currentQty = Number(product.quantity ?? 0);
-      let newQty = currentQty;
-
-      switch (data.movement_type) {
-        case 'stock_in':
-        case 'return':
-          newQty = currentQty + qty;
-          break;
-
-        case 'stock_out':
-        case 'damaged':
-        case 'lost':
-          if (currentQty - qty < 0) {
-            return {
-              success: false,
-              error: `Insufficient stock. Current quantity is ${currentQty} ${product.unit}.`,
-            };
-          }
-          newQty = currentQty - qty;
-          break;
-
-        case 'adjustment':
-          newQty = qty;
-          break;
-
-        default:
-          newQty = currentQty;
+      if (!supabase) return { success: false, error: 'Supabase is not available.' };
+      const locationId = data.location_id || product.location_id;
+      const uomId = product.uom_id;
+      if (!locationId || uomId == null) {
+        return { success: false, error: 'This inventory position has no location or unit of measure.' };
+      }
+      if (qty === 0 && data.movement_type !== 'adjustment') {
+        return { success: false, error: 'Quantity must be greater than zero.' };
       }
 
-      const now = new Date().toISOString();
-
-      const movement: InventoryMovement = {
-        id: crypto.randomUUID(),
-        organization_id: organization.id,
-        product_id: product.id,
-        location_id: data.location_id || product.location_id,
-        movement_type: data.movement_type,
-        quantity:
-          data.movement_type === 'adjustment'
-            ? Math.abs(newQty - currentQty)
-            : qty,
-        quantity_before: currentQty,
-        quantity_after: newQty,
-        reason: data.reason.trim(),
-        reference: data.reference?.trim() || undefined,
-        performed_by: currentUser.id,
-        performer_name: `${currentUser.first_name} ${currentUser.last_name}`.trim(),
-        created_at: now,
-      } as InventoryMovement;
-
-      setProducts((prev) =>
-        prev.map((p) =>
-          p.id === product.id
-            ? {
-                ...p,
-                quantity: newQty,
-                updated_at: now,
-              }
-            : p
-        )
-      );
-
-      setMovements((prev) => [movement, ...prev]);
-
-      logAudit(
-        `STOCK_${data.movement_type.toUpperCase()}_LOCAL_ONLY`,
-        'product',
-        product.id,
-        { quantity: currentQty },
-        {
-          quantity: newQty,
-          reason: data.reason,
-          movement_id: movement.id,
+      let error: { code?: string; message: string } | null = null;
+      if (data.movement_type === 'adjustment') {
+        const result = await supabase.rpc('record_inventory_count', {
+          p_product_id: product.id,
+          p_location_id: locationId,
+          p_uom_id: uomId,
+          p_counted_quantity: qty,
+          p_notes: data.reason.trim() || null,
+        });
+        error = result.error;
+      } else {
+        const eventType = ['stock_in', 'return'].includes(data.movement_type)
+          ? 'RECEIVE'
+          : 'ISSUE';
+        const quantityDelta = eventType === 'RECEIVE' ? qty : -qty;
+        if (eventType === 'ISSUE' && currentQty - qty < 0) {
+          return {
+            success: false,
+            error: `Insufficient stock. Current quantity is ${currentQty} ${product.unit}.`,
+          };
         }
-      );
+        const result = await supabase.from('inventory_events').insert({
+          product_id: product.id,
+          location_id: locationId,
+          uom_id: uomId,
+          event_type: eventType,
+          quantity_delta: quantityDelta,
+          notes: data.reason.trim() || null,
+          reference: data.reference?.trim() || null,
+        }).select('event_id').single();
+        error = result.error;
+      }
 
+      if (error) {
+        return {
+          success: false,
+          error: `${error.code ? `${error.code}: ` : ''}${error.message}`,
+        };
+      }
+      await loadSupabaseData();
       return { success: true };
     },
-    [currentUser, products, organization.id, logAudit]
+    [currentUser, products, supabase, loadSupabaseData]
   );
 
   const initiateTransfer = useCallback(
-    (data: {
+    async (data: {
       product_id: string;
       source_location_id: string;
       destination_location_id: string;
@@ -839,33 +886,28 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
         };
       }
 
-      const now = new Date().toISOString();
-
-      const newTransfer: InventoryTransfer = {
-        id: crypto.randomUUID(),
-        organization_id: organization.id,
-        product_id: data.product_id,
-        source_location_id: data.source_location_id,
-        destination_location_id: data.destination_location_id,
-        quantity: data.quantity,
-        status: 'in_transit',
-        initiated_by: currentUser.id,
-        created_at: now,
-      } as InventoryTransfer;
-
-      setTransfers((prev) => [newTransfer, ...prev]);
-
-      logAudit(
-        'TRANSFER_INITIATED_LOCAL_ONLY',
-        'transfer',
-        newTransfer.id,
-        {},
-        newTransfer
-      );
-
+      const uomId = product.uom_id;
+      if (!supabase || uomId == null) {
+        return { success: false, error: 'Supabase inventory position is unavailable.' };
+      }
+      const result = await supabase.rpc('transfer_inventory', {
+        p_product_id: data.product_id,
+        p_uom_id: uomId,
+        p_from_location_id: data.source_location_id,
+        p_to_location_id: data.destination_location_id,
+        p_quantity: data.quantity,
+        p_notes: null,
+      });
+      if (result.error) {
+        return {
+          success: false,
+          error: `${result.error.code ? `${result.error.code}: ` : ''}${result.error.message}`,
+        };
+      }
+      await loadSupabaseData();
       return { success: true };
     },
-    [currentUser, products, organization.id, logAudit]
+    [currentUser, products, supabase, loadSupabaseData]
   );
 
   const completeTransfer = useCallback(

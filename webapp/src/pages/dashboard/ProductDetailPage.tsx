@@ -53,12 +53,14 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const [stockReason, setStockReason] = useState('');
   const [stockRef, setStockRef] = useState('');
   const [stockError, setStockError] = useState<string | null>(null);
+  const [isSavingStock, setIsSavingStock] = useState(false);
 
   // Transfer Modal
   const [transferModalOpen, setTransferModalOpen] = useState(false);
   const [transferDestLoc, setTransferDestLoc] = useState('');
   const [transferQty, setTransferQty] = useState<number>(1);
   const [transferError, setTransferError] = useState<string | null>(null);
+  const [isSavingTransfer, setIsSavingTransfer] = useState(false);
 
   const product = products.find((p) => p.id === productId);
 
@@ -92,10 +94,11 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const isLowStock = product.quantity > 0 && product.quantity <= product.reorder_level;
   const isOutOfStock = product.quantity <= 0;
 
-  const handleStockSubmit = (e: React.FormEvent) => {
+  const handleStockSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setStockError(null);
-    const res = recordMovement({
+    setIsSavingStock(true);
+    const res = await recordMovement({
       product_id: product.id,
       movement_type: stockMovementType,
       quantity: stockQty,
@@ -110,16 +113,18 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     } else {
       setStockError(res.error || 'Failed to update stock');
     }
+    setIsSavingStock(false);
   };
 
-  const handleTransferSubmit = (e: React.FormEvent) => {
+  const handleTransferSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setTransferError(null);
     if (!location) {
       setTransferError('Product has no initial location set.');
       return;
     }
-    const res = initiateTransfer({
+    setIsSavingTransfer(true);
+    const res = await initiateTransfer({
       product_id: product.id,
       source_location_id: location.id,
       destination_location_id: transferDestLoc,
@@ -132,6 +137,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     } else {
       setTransferError(res.error || 'Transfer initiation failed');
     }
+    setIsSavingTransfer(false);
   };
 
   const handleArchive = () => {
@@ -621,9 +627,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 </button>
                 <button
                   type="submit"
+                  disabled={isSavingStock}
                   className="px-4 py-2 rounded-lg bg-accent-action hover:bg-accent-action-hover font-semibold text-on-accent"
                 >
-                  Confirm Movement
+                  {isSavingStock ? 'Saving...' : 'Confirm Movement'}
                 </button>
               </div>
             </form>
@@ -697,9 +704,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 </button>
                 <button
                   type="submit"
+                  disabled={isSavingTransfer}
                   className="px-4 py-2 rounded-lg bg-accent-action hover:bg-accent-action-hover font-semibold text-on-accent"
                 >
-                  Initiate Transfer Order
+                  {isSavingTransfer ? 'Saving...' : 'Initiate Transfer Order'}
                 </button>
               </div>
             </form>
