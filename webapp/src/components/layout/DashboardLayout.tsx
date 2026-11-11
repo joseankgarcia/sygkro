@@ -69,7 +69,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   }
   const requiredPermission = currentRoute.startsWith('/dashboard/users') ? 'iam.read'
     : currentRoute.startsWith('/dashboard/settings') ? 'iam.manage'
-    : currentRoute.startsWith('/dashboard/audit') ? 'audit.read' : null;
+    : currentRoute.startsWith('/dashboard/audit') ? 'audit.read'
+    : currentRoute === '/dashboard/inventory/new' || currentRoute.startsWith('/dashboard/inventory/edit/') ? 'products.write' : null;
   if (requiredPermission && !hasPermission(requiredPermission)) {
     return <div className="p-6 text-secondary"><p role="alert">Access denied.</p><button className="text-accent" onClick={() => onNavigate('/dashboard')}>Back to dashboard</button></div>;
   }

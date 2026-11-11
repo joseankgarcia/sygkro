@@ -29,7 +29,12 @@ function structure(source) {
     if (childExpression && (node.type === 'StringLiteral' || node.type === 'NumericLiteral')) records.push({ literal: node.value });
     for (const [key, value] of Object.entries(node)) {
       if (['loc', 'start', 'end', 'extra', 'comments', 'leadingComments', 'trailingComments', 'innerComments', 'attributes'].includes(key)) continue;
-      const inside = childExpression || node.type === 'JSXExpressionContainer';
+      let inside = childExpression || node.type === 'JSXExpressionContainer';
+      // Permission predicates are logic, not visible labels. Preserve literal
+      // labels in conditional branches and logical fallbacks.
+      if (node.type === 'BinaryExpression' || (node.type === 'LogicalExpression' && key === 'left') ||
+          (node.type === 'ConditionalExpression' && key === 'test') ||
+          (node.type === 'CallExpression' && key === 'arguments')) inside = false;
       if (Array.isArray(value)) value.forEach(n => walk(n, inside));
       else if (value && typeof value === 'object') walk(value, inside);
     }

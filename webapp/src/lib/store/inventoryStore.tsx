@@ -123,6 +123,7 @@ const EMPTY_USER = {
 const normalizeRole = (role: string | null | undefined): Role => {
   if (role === 'admin') return 'admin' as Role;
   if (role === 'manager') return 'manager' as Role;
+  if (role === 'server') return 'server' as Role;
   if (role === 'guest') return 'guest' as Role;
   if (role === 'staff') return 'staff' as Role;
   return 'viewer' as Role;
@@ -618,7 +619,7 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
   // These compatibility functions only preserve existing page contracts.
   const addSupplier = useCallback(
     (sup: Omit<Supplier, 'id' | 'created_at' | 'updated_at' | 'organization_id'>) => {
-      if ((currentUser.role === 'viewer' || currentUser.role === 'guest') || currentUser.role === 'staff') {
+      if (currentUser.role !== 'admin' && currentUser.role !== 'manager') {
         return {
           success: false,
           error: 'Only Admins and Managers can add suppliers.',
@@ -655,7 +656,7 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
 
   const updateSupplier = useCallback(
     (id: string, updates: Partial<Supplier>) => {
-      if ((currentUser.role === 'viewer' || currentUser.role === 'guest') || currentUser.role === 'staff') {
+      if (currentUser.role !== 'admin' && currentUser.role !== 'manager') {
         return {
           success: false,
           error: 'Permission denied.',

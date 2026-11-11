@@ -7,7 +7,7 @@ interface CategoriesPageProps {
 }
 
 export const CategoriesPage: React.FC<CategoriesPageProps> = ({ onNavigate }) => {
-  const { categories, products, addCategory, updateCategory, deleteCategory, currentUser } =
+  const { categories, products, addCategory, updateCategory, deleteCategory, currentUser, hasPermission } =
     useInventoryStore();
 
   const [isSaving, setIsSaving] = useState(false);
@@ -82,7 +82,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ onNavigate }) =>
           </p>
         </div>
 
-        {(currentUser.role !== 'viewer' && currentUser.role !== 'guest') && (
+        {hasPermission('products.write') && (
           <button
             onClick={handleOpenNew}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent-action hover:bg-accent-action-hover text-on-accent font-medium transition cursor-pointer"
@@ -110,7 +110,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ onNavigate }) =>
                     <Layers className="w-4 h-4 text-accent" />
                     {c.name}
                   </span>
-                  {(currentUser.role !== 'viewer' && currentUser.role !== 'guest') && (
+                  {hasPermission('products.write') && (
                     <div className="flex items-center gap-1">
                       <button
                         onClick={() => handleOpenEdit(c)}

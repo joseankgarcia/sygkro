@@ -74,7 +74,7 @@ test('rejects missing, invalid and expired credentials before privileged operati
 });
 
 test('manager and guest cannot request directory, details, or updates even with forged caller fields', async () => {
-  for (const role of ['manager', 'guest']) {
+  for (const role of ['manager', 'guest', 'server']) {
     for (const action of ['list', 'detail', 'update']) {
       const fixture = setup({ permissions: ['inventory.read'] });
       const response = await fixture.invoke({ action, userId: targetId, role: 'admin', callerId, permissions: ['iam.read', 'iam.manage'], claimedRole: role });

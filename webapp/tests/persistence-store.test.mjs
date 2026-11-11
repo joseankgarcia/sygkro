@@ -32,7 +32,8 @@ function hookHost(seed = {}) {
   return { hooks, state, render(Component, props) { stateIndex = 0; refIndex = 0; return Component(props); } };
 }
 async function fixture(role = 'manager', pageCap = Infinity) {
-  const permissions = role === 'guest' ? ['inventory.read', 'products.read', 'locations.read']
+  const permissions = role === 'server' ? ['inventory.read', 'inventory.history', 'inventory.count', 'inventory.receive', 'inventory.issue', 'inventory.adjust', 'inventory.transfer', 'products.read', 'locations.read']
+    : role === 'guest' ? ['inventory.read', 'products.read', 'locations.read']
     : ['inventory.read', 'inventory.history', 'products.read', 'products.write', 'inventory.count', 'inventory.receive', 'inventory.issue', 'inventory.transfer', 'locations.read', ...(role === 'admin' ? ['products.archive', 'locations.manage'] : [])];
   const positions = [
     { id: 'p', name: 'Cups', sku: 'CUP', quantity: 10, location_id: 'north', uom_id: 1, status: 'active' },
@@ -96,6 +97,28 @@ test('the actual store targets the second position and replaces state with datab
   assert.equal(refreshed.products[1].notes, 'Keep dry'); assert.equal(refreshed.products[1].reorder_level, 10);
   assert.equal(refreshed.locations[0].address, 'Dock 1');
 });
+test('server retains stock access while metadata, units, deletion and IAM permissions are absent', async () => {
+  const f = await fixture('server');
+  let store = f.render();
+  for (const permission of ['products.write', 'products.archive', 'locations.manage', 'iam.read', 'iam.manage', 'audit.read']) {
+    assert.equal(store.hasPermission(permission), false, permission);
+  }
+  for (const result of [await store.addProduct({}), await store.updateProduct('p~south~2', { unit: 'NEW_UNIT' }),
+    await store.deleteProduct('p'), await store.archiveProduct('p'), await store.addCategory({ name: 'New' }),
+    await store.deleteCategory('cat'), await store.addLocation({ name: 'New', code: 'NEW' }), await store.deleteLocation('south'),
+    store.addSupplier({ name: 'New' }), store.updateSupplier('supplier', { name: 'New' }), store.deleteSupplier('supplier')]) {
+    assert.equal(result.success, false);
+  }
+  assert.deepEqual(f.calls, [], 'Denied actions must never reach Supabase or mutate compatibility state');
+  for (const movement_type of ['stock_in', 'stock_out', 'adjustment']) {
+    const result = await store.recordMovement({ product_id: 'p', location_id: 'south', uom_id: 2, movement_type,
+      quantity: movement_type === 'adjustment' ? 0 : 0.125, reason: 'Server stock operation' });
+    assert.equal(result.success, true, result.error);
+    store = f.render();
+  }
+  assert.equal((await store.initiateTransfer({ product_id: 'p', source_location_id: 'south', destination_location_id: 'north', uom_id: 2, quantity: 0.125 })).success, true);
+  assert.equal(f.render().currentUser.role, 'server', 'Role normalization must not fall back to viewer');
+});
 test('mismatched positions and ambiguous product edits cannot fall back to the first product', async () => {
   const f = await fixture(); const store = f.render();
   assert.equal((await store.recordMovement({ product_id: 'p', location_id: 'south', uom_id: 1, movement_type: 'stock_in', quantity: 1, reason: 'Delivery' })).success, false);
@@ -151,7 +174,7 @@ for (const [page, kind] of [['CategoriesPage', 'category'], ['LocationsPage', 'l
     let release;
     const pending = new Promise(resolve => { release = resolve; });
     const host = hookHost({ 0: false, 1: true, 2: null, 3: 'Paper', 4: kind === 'category' ? 'Dry' : 'PAPER' });
-    const store = { categories: [], locations: [], products: [], currentUser: { role: 'admin' },
+    const store = { categories: [], locations: [], products: [], currentUser: { role: 'admin' }, hasPermission: () => true,
       addCategory: () => pending, addLocation: () => pending };
     const exports = await compile(`../src/pages/dashboard/${page}.tsx`, { react: host.hooks, '@/lib/store/inventoryStore': { useInventoryStore: () => store } });
     const render = () => host.render(exports[page], { onNavigate() {} });
@@ -166,7 +189,7 @@ test('product form awaits the write before navigation and preserves entered fiel
   let release; const pending = new Promise(resolve => { release = resolve; }); const navigation = [];
   const draft = { name: 'Cups', sku: 'CUP', unit: 'EACH', quantity: 0, cost: 0, selling_price: 0, reorder_level: 10, reorder_quantity: 20, status: 'active' };
   const host = hookHost({ 0: draft });
-  const store = { products: [], categories: [], suppliers: [], locations: [], currentUser: { role: 'admin', first_name: 'Admin' }, addProduct: () => pending };
+  const store = { products: [], categories: [], suppliers: [], locations: [], currentUser: { role: 'admin', first_name: 'Admin' }, hasPermission: () => true, addProduct: () => pending };
   const { ProductFormPage } = await compile('../src/pages/dashboard/ProductFormPage.tsx', { react: host.hooks,
     '@/lib/store/inventoryStore': { useInventoryStore: () => store }, '@/lib/supabase/inventoryPersistence': persistence,
     '@/lib/validation/schemas': await compile('../src/lib/validation/schemas.ts') });

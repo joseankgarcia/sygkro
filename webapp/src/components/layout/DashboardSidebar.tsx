@@ -116,7 +116,7 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
         </div>
 
         {/* Quick Action Button for Authorized Roles */}
-        {(currentUser.role !== 'viewer' && currentUser.role !== 'guest') && (
+        {hasPermission('products.write') && (
           <div className="shrink-0 px-4 pt-4 pb-1">
             <button
               onClick={() => handleNav('/dashboard/inventory/new')}

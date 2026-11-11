@@ -46,6 +46,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
         return 'bg-purple-500/20 text-purple-300 border-purple-500/30';
       case 'manager':
         return 'bg-blue-500/20 text-blue-300 border-blue-500/30';
+      case 'server':
       case 'staff':
         return 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30';
       case 'guest':

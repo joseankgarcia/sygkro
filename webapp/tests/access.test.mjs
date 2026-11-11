@@ -40,7 +40,7 @@ function renderLayout(route) {
 }
 
 test('direct user-management routes and page render deny manager and guest', () => {
-  for (const role of ['manager', 'guest']) {
+  for (const role of ['manager', 'guest', 'server']) {
     store(role, ['inventory.read']);
     const html = renderLayout('/dashboard/users');
     assert.ok(html.includes('Access denied'));
@@ -59,6 +59,14 @@ test('administrative routes use permissions instead of the role label', () => {
     assert.ok(renderLayout(route).includes('PRIVATE CONTENT'));
   }
 });
+test('server cannot open product/unit editors, IAM, settings or audit via direct routes', () => {
+  store('server', ['inventory.read', 'inventory.receive', 'inventory.issue', 'inventory.count', 'inventory.transfer']);
+  for (const route of ['/dashboard/inventory/new', '/dashboard/inventory/edit/p~south~2', '/dashboard/users', '/dashboard/settings', '/dashboard/audit']) {
+    assert.ok(renderLayout(route).includes('Access denied'), route);
+  }
+  assert.ok(renderLayout('/dashboard/inventory').includes('PRIVATE CONTENT'));
+  assert.ok(renderLayout('/dashboard/transfers').includes('PRIVATE CONTENT'));
+});
 
 test('missing and disabled application accounts cannot render inventory', () => {
   for (const user of [{ id: '', status: 'active' }, { id: 'disabled', status: 'suspended' }]) {
@@ -70,7 +78,7 @@ test('missing and disabled application accounts cannot render inventory', () => 
 });
 
 test('authenticated manager and guest retain inventory route access', () => {
-  for (const role of ['manager', 'guest']) {
+  for (const role of ['manager', 'guest', 'server']) {
     store(role, ['inventory.read']);
     assert.ok(renderLayout('/dashboard/inventory').includes('PRIVATE CONTENT'));
   }

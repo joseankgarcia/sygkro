@@ -43,6 +43,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     recordMovement,
     initiateTransfer,
     currentUser,
+    hasPermission,
   } = useInventoryStore();
 
   const [activeTab, setActiveTab] = useState<'overview' | 'movements' | 'supplier' | 'audit'>('overview');
@@ -168,7 +169,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         </button>
 
         <div className="flex items-center gap-2">
-          {(currentUser.role !== 'viewer' && currentUser.role !== 'guest') && (
+          {(hasPermission('products.write') || hasPermission('inventory.receive') || hasPermission('inventory.issue') || hasPermission('inventory.count') || hasPermission('inventory.transfer')) && (
             <>
               <button
                 onClick={() => {
@@ -202,13 +203,14 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 <span>Transfer</span>
               </button>
               <button
+                disabled={!hasPermission('products.write')}
                 onClick={() => onNavigate(`/dashboard/inventory/edit/${positionKey(product)}`)}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent-action hover:bg-accent-action-hover text-on-accent text-xs font-semibold transition cursor-pointer"
               >
                 <Edit className="w-3.5 h-3.5" />
                 <span>Edit</span>
               </button>
-              {(currentUser.role === 'admin' || currentUser.role === 'manager') && (
+              {hasPermission('products.archive') && (
                 <button
                   onClick={handleArchive}
                   className="p-1.5 rounded-lg bg-control hover:bg-danger-surface/40 text-muted hover:text-danger-hover border border-border-strong transition cursor-pointer"

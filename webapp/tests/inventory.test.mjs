@@ -30,7 +30,7 @@ const product = {
 function render(overrides = {}) {
   globalThis.__inventoryTestStore = {
     products: [], categories: [], suppliers: [], locations: [],
-    currentUser: { role: 'viewer' }, isLoaded: true, inventoryError: null,
+    hasPermission: () => false, currentUser: { role: 'viewer' }, isLoaded: true, inventoryError: null,
     ...overrides,
   };
   return renderToStaticMarkup(React.createElement(InventoryListPage, { onNavigate() {} }));
@@ -48,6 +48,15 @@ test('shows loading instead of an empty state', () => {
   const html = render({ isLoaded: false });
   assert.ok(html.includes('Loading inventory...'));
   assert.ok(!html.includes('No inventory is visible'));
+});
+test('server can change stock but cannot create/import products or archive inventory', () => {
+  const permissions = ['inventory.read', 'inventory.receive', 'inventory.issue', 'inventory.count', 'inventory.transfer'];
+  const html = render({ products: [{ ...product, uom_id: 1 }], currentUser: { role: 'server' },
+    hasPermission: code => permissions.includes(code) });
+  assert.ok(html.includes('Stock In / Out / Adjust'));
+  assert.ok(!html.includes('Add Product'));
+  assert.ok(!html.includes('Import CSV'));
+  assert.ok(!html.includes('Archive Selected'));
 });
 
 test('database guest role retains read-only inventory controls', () => {
