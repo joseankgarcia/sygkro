@@ -10,6 +10,7 @@ import {
   AlertCircle,
   X,
 } from 'lucide-react';
+import { positionKey, resolveProduct } from '@/lib/supabase/inventoryPersistence';
 import { useInventoryStore } from '@/lib/store/inventoryStore';
 
 interface TransfersPageProps {
@@ -40,14 +41,18 @@ export const TransfersPage: React.FC<TransfersPageProps> = ({ onNavigate }) => {
     setError(null);
     setIsSaving(true);
 
+    const position = resolveProduct(products, selectedProduct);
+    if (!position?.location_id || position.uom_id == null) { setError('Select an exact inventory position.'); setIsSaving(false); return; }
     const res = await initiateTransfer({
-      product_id: selectedProduct,
+      product_id: position.id,
+      uom_id: position.uom_id,
       source_location_id: sourceLoc,
       destination_location_id: destLoc,
       quantity: qty,
     });
 
     if (res.success) {
+      if (res.warning) alert(res.warning);
       setModalOpen(false);
       setSelectedProduct('');
       setSourceLoc('');
@@ -120,7 +125,7 @@ export const TransfersPage: React.FC<TransfersPageProps> = ({ onNavigate }) => {
                 </tr>
               ) : (
                 transfers.map((t) => {
-                  const prod = products.find((p) => p.id === t.product_id);
+                  const prod = products.find((p) => p.id === t.product_id && p.uom_id === t.uom_id && p.location_id === t.source_location_id);
                   const sLoc = locations.find((l) => l.id === t.source_location_id);
                   const dLoc = locations.find((l) => l.id === t.destination_location_id);
 
@@ -170,13 +175,13 @@ export const TransfersPage: React.FC<TransfersPageProps> = ({ onNavigate }) => {
                         {(currentUser.role !== 'viewer' && currentUser.role !== 'guest') && (t.status === 'pending' || t.status === 'in_transit') && (
                           <div className="flex items-center justify-end gap-1.5">
                             <button
-                              onClick={() => completeTransfer(t.id)}
+                              onClick={async () => { const result = await completeTransfer(t.id); if (!result.success) alert(result.error); }}
                               className="px-2.5 py-1 rounded bg-success-action/20 hover:bg-success-action/30 text-success-muted border border-success-border/40 text-[11px] font-semibold transition"
                             >
                               Receive
                             </button>
                             <button
-                              onClick={() => cancelTransfer(t.id)}
+                              onClick={async () => { const result = await cancelTransfer(t.id); if (!result.success) alert(result.error); }}
                               className="px-2 py-1 rounded bg-control hover:bg-danger-surface/40 text-muted hover:text-danger-hover border border-border-strong text-[11px] transition"
                             >
                               Cancel
@@ -211,7 +216,7 @@ export const TransfersPage: React.FC<TransfersPageProps> = ({ onNavigate }) => {
                   value={selectedProduct}
                   onChange={(e) => {
                     setSelectedProduct(e.target.value);
-                    const prod = products.find((p) => p.id === e.target.value);
+                    const prod = resolveProduct(products, e.target.value);
                     if (prod && prod.location_id) {
                       setSourceLoc(prod.location_id);
                     }
@@ -221,7 +226,7 @@ export const TransfersPage: React.FC<TransfersPageProps> = ({ onNavigate }) => {
                 >
                   <option value="">Select Inventory SKU...</option>
                   {products.map((p) => (
-                    <option key={p.id} value={p.id}>
+                    <option key={positionKey(p)} value={positionKey(p)}>
                       {p.sku} - {p.name} ({p.quantity} {p.unit} available)
                     </option>
                   ))}
@@ -263,9 +268,10 @@ export const TransfersPage: React.FC<TransfersPageProps> = ({ onNavigate }) => {
                 <label className="block font-medium text-secondary mb-1">Transfer Units</label>
                 <input
                   type="number"
-                  min={1}
+                  min={0.001}
+                  step="0.001"
                   value={qty}
-                  onChange={(e) => setQty(parseInt(e.target.value, 10) || 1)}
+                  onChange={(e) => setQty(Number(e.target.value))}
                   className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control font-mono"
                   required
                 />

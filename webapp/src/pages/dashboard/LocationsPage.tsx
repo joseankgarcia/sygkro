@@ -10,6 +10,7 @@ export const LocationsPage: React.FC<LocationsPageProps> = ({ onNavigate }) => {
   const { locations, products, addLocation, updateLocation, deleteLocation, currentUser } =
     useInventoryStore();
 
+  const [isSaving, setIsSaving] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
@@ -35,29 +36,40 @@ export const LocationsPage: React.FC<LocationsPageProps> = ({ onNavigate }) => {
     setModalOpen(true);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSaving) return;
     if (!name.trim() || !code.trim()) {
       setError('Facility name and code are required.');
       return;
     }
 
-    if (editingId) {
-      updateLocation(editingId, { name: name.trim(), code: code.trim().toUpperCase(), address: address.trim() });
-    } else {
-      addLocation({ name: name.trim(), code: code.trim().toUpperCase(), address: address.trim() });
-    }
-    setModalOpen(false);
+    setIsSaving(true);
+    setError(null);
+    try {
+      const result = editingId
+        ? await updateLocation(editingId, { name: name.trim(), code: code.trim().toUpperCase(), address: address.trim() })
+        : await addLocation({ name: name.trim(), code: code.trim().toUpperCase(), address: address.trim() });
+      if (!result.success) { setError(result.error || 'Unable to save.'); return; }
+      if (result.warning) alert(result.warning);
+      setModalOpen(false);
+    } finally { setIsSaving(false); }
   };
 
-  const handleDelete = (id: string, name: string) => {
-    const count = products.filter((p) => p.location_id === id).length;
+  const handleDelete = async (id: string, name: string) => {
+    if (isSaving) return;
+    const count = products.filter((p) => p.location_id === id && p.quantity > 0).length;
     if (count > 0) {
       alert(`Cannot delete facility "${name}" because it currently holds inventory for ${count} product(s). Transfer the products first.`);
       return;
     }
     if (confirm(`Delete warehouse facility "${name}"?`)) {
-      deleteLocation(id);
+      setIsSaving(true);
+      try {
+        const result = await deleteLocation(id);
+        if (!result.success) alert(result.error || 'Unable to delete.');
+        if (result.warning) alert(result.warning);
+      } finally { setIsSaving(false); }
     }
   };
 
@@ -217,6 +229,7 @@ export const LocationsPage: React.FC<LocationsPageProps> = ({ onNavigate }) => {
                 </button>
                 <button
                   type="submit"
+                  disabled={isSaving}
                   className="px-4 py-2 rounded-lg bg-accent-action hover:bg-accent-action-hover font-semibold text-on-accent"
                 >
                   Save Warehouse

@@ -19,6 +19,7 @@ import {
   X,
   TrendingUp,
 } from 'lucide-react';
+import { positionKey, resolveProduct } from '@/lib/supabase/inventoryPersistence';
 import { useInventoryStore } from '@/lib/store/inventoryStore';
 import { MovementType } from '@/types/inventory';
 
@@ -62,7 +63,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const [transferError, setTransferError] = useState<string | null>(null);
   const [isSavingTransfer, setIsSavingTransfer] = useState(false);
 
-  const product = products.find((p) => p.id === productId);
+  const product = resolveProduct(products, productId);
 
   if (!product) {
     return (
@@ -100,6 +101,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     setIsSavingStock(true);
     const res = await recordMovement({
       product_id: product.id,
+      location_id: product.location_id!,
+      uom_id: product.uom_id!,
       movement_type: stockMovementType,
       quantity: stockQty,
       reason: stockReason.trim() || `${stockMovementType.replace('_', ' ')} manual adjustment`,
@@ -107,6 +110,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     });
 
     if (res.success) {
+      if (res.warning) alert(res.warning);
       setStockModalOpen(false);
       setStockReason('');
       setStockRef('');
@@ -126,12 +130,14 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     setIsSavingTransfer(true);
     const res = await initiateTransfer({
       product_id: product.id,
+      uom_id: product.uom_id!,
       source_location_id: location.id,
       destination_location_id: transferDestLoc,
       quantity: transferQty,
     });
 
     if (res.success) {
+      if (res.warning) alert(res.warning);
       setTransferModalOpen(false);
       onNavigate('/dashboard/transfers');
     } else {
@@ -140,9 +146,11 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     setIsSavingTransfer(false);
   };
 
-  const handleArchive = () => {
+  const handleArchive = async () => {
     if (confirm(`Archive ${product.name} (${product.sku})? Inventory history will remain preserved.`)) {
-      archiveProduct(product.id);
+      const result = await archiveProduct(product.id);
+      if (!result.success) { alert(result.error); return; }
+      if (result.warning) alert(result.warning);
       onNavigate('/dashboard/inventory');
     }
   };
@@ -194,7 +202,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 <span>Transfer</span>
               </button>
               <button
-                onClick={() => onNavigate(`/dashboard/inventory/edit/${product.id}`)}
+                onClick={() => onNavigate(`/dashboard/inventory/edit/${positionKey(product)}`)}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent-action hover:bg-accent-action-hover text-on-accent text-xs font-semibold transition cursor-pointer"
               >
                 <Edit className="w-3.5 h-3.5" />
@@ -448,7 +456,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 </tr>
               ) : (
                 productMovements.map((m) => {
-                  const isPositive = m.movement_type === 'stock_in' || m.movement_type === 'return';
+                  const isPositive = m.quantity_delta != null ? m.quantity_delta >= 0 : m.quantity_after >= m.quantity_before;
                   return (
                     <tr key={m.id} className="hover:bg-card-hover/40 transition">
                       <td className="p-3 capitalize font-medium text-secondary-strong">
@@ -579,9 +587,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 </div>
                 <input
                   type="number"
-                  min={1}
+                  min={stockMovementType === 'adjustment' ? 0 : 0.001}
+                  step="0.001"
                   value={stockQty}
-                  onChange={(e) => setStockQty(parseInt(e.target.value, 10) || 0)}
+                  onChange={(e) => setStockQty(Number(e.target.value))}
                   className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-sm text-on-control font-mono"
                   required
                 />
@@ -678,10 +687,11 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 <label className="block font-medium text-secondary mb-1">Quantity to Transfer</label>
                 <input
                   type="number"
-                  min={1}
+                  min={0.001}
+                  step="0.001"
                   max={product.quantity}
                   value={transferQty}
-                  onChange={(e) => setTransferQty(parseInt(e.target.value, 10) || 1)}
+                  onChange={(e) => setTransferQty(Number(e.target.value))}
                   className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-sm text-on-control font-mono"
                   required
                 />

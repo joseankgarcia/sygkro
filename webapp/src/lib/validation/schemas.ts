@@ -11,7 +11,7 @@ export const productSchema = z.object({
   unit: z.string().min(1, 'Unit is required (e.g. units, pcs, kg, boxes)'),
   cost: z.coerce.number().min(0, 'Cost must be 0 or greater'),
   selling_price: z.coerce.number().min(0, 'Selling price must be 0 or greater'),
-  quantity: z.coerce.number().int().min(0, 'Quantity must be 0 or greater'),
+  quantity: z.coerce.number().multipleOf(0.001, 'Quantity supports up to three decimal places').min(0, 'Quantity must be 0 or greater').max(999999999.999),
   reorder_level: z.coerce.number().int().min(0, 'Reorder level must be 0 or greater'),
   reorder_quantity: z.coerce.number().int().min(1, 'Reorder quantity must be at least 1'),
   status: z.enum(['active', 'archived', 'discontinued']),

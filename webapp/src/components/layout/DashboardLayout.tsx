@@ -1,3 +1,4 @@
+import { positionKey } from '@/lib/supabase/inventoryPersistence';
 import React, { useState, useEffect } from 'react';
 import { DashboardSidebar } from './DashboardSidebar';
 import { DashboardHeader } from './DashboardHeader';
@@ -39,13 +40,14 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
 
   const handleBarcodeDetected = (code: string) => {
     // Find matching product
-    const match = products.find(
+    const matches = products.filter(
       (p) =>
         (p.barcode && p.barcode.toLowerCase() === code.toLowerCase()) ||
         p.sku.toLowerCase() === code.toLowerCase()
     );
-    if (match) {
-      onNavigate(`/dashboard/inventory/${match.id}`);
+    if (matches.length === 1) {
+      const match = matches[0];
+      onNavigate(`/dashboard/inventory/${positionKey(match)}`);
     } else {
       // Fallback search
       onNavigate(`/dashboard/inventory?search=${encodeURIComponent(code)}`);

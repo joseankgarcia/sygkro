@@ -25,6 +25,7 @@ import {
   AlertCircle,
   CheckCircle2,
 } from 'lucide-react';
+import { positionKey, resolveProduct } from '@/lib/supabase/inventoryPersistence';
 import { useInventoryStore } from '@/lib/store/inventoryStore';
 import { Product, StockStatus, ProductStatus, MovementType } from '@/types/inventory';
 
@@ -191,7 +192,7 @@ export const InventoryListPage: React.FC<InventoryListPageProps> = ({
     if (selectedIds.length === paginatedProducts.length) {
       setSelectedIds([]);
     } else {
-      setSelectedIds(paginatedProducts.map((p) => p.id));
+      setSelectedIds(paginatedProducts.map((p) => positionKey(p)));
     }
   };
 
@@ -201,9 +202,15 @@ export const InventoryListPage: React.FC<InventoryListPageProps> = ({
     );
   };
 
-  const handleBulkArchive = () => {
+  const handleBulkArchive = async () => {
     if (confirm(`Archive ${selectedIds.length} selected product(s)?`)) {
-      selectedIds.forEach((id) => archiveProduct(id));
+      const chosen = selectedIds.map(key => resolveProduct(products, key));
+      if (chosen.some(p => !p)) { alert('Inventory selection changed. Reload and select the rows again.'); return; }
+      for (const id of new Set(chosen.map(p => p!.id))) {
+        const result = await archiveProduct(id);
+        if (!result.success) { alert(result.error); return; }
+        if (result.warning) { alert(result.warning); break; }
+      }
       setSelectedIds([]);
     }
   };
@@ -216,6 +223,8 @@ export const InventoryListPage: React.FC<InventoryListPageProps> = ({
 
     const res = await recordMovement({
       product_id: quickStockProduct.id,
+      location_id: quickStockProduct.location_id!,
+      uom_id: quickStockProduct.uom_id!,
       movement_type: movementType,
       quantity: movementQty,
       reason: movementReason || `${movementType.replace('_', ' ')} recorded via quick inventory modal`,
@@ -223,6 +232,7 @@ export const InventoryListPage: React.FC<InventoryListPageProps> = ({
     });
 
     if (res.success) {
+      if (res.warning) alert(res.warning);
       setQuickStockProduct(null);
       setMovementReason('');
       setMovementRef('');
@@ -501,7 +511,7 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
           <div className="flex items-center gap-2">
             <button
               onClick={() => {
-                const selectedProducts = products.filter((p) => selectedIds.includes(p.id));
+                const selectedProducts = products.filter((p) => selectedIds.includes(positionKey(p)));
                 exportToCSV(selectedProducts);
               }}
               className="px-2.5 py-1 rounded bg-control hover:bg-control-hover text-secondary-strong"
@@ -599,7 +609,7 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                 </tr>
               ) : (
                 paginatedProducts.map((p) => {
-                  const isSelected = selectedIds.includes(p.id);
+                  const isSelected = selectedIds.includes(positionKey(p));
                   const isLow = p.quantity > 0 && p.quantity <= p.reorder_level;
                   const isOut = p.quantity <= 0;
                   const cat = categories.find((c) => c.id === p.category_id);
@@ -615,7 +625,7 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                     >
                       <td className="p-3 text-center">
                         <button
-                          onClick={() => toggleSelectOne(p.id)}
+                          onClick={() => toggleSelectOne(positionKey(p))}
                           className="p-0.5 text-muted hover:text-primary cursor-pointer"
                         >
                           {isSelected ? (
@@ -629,7 +639,7 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                       {/* SKU / Barcode */}
                       <td className="p-3 font-mono">
                         <div
-                          onClick={() => onNavigate(`/dashboard/inventory/${p.id}`)}
+                          onClick={() => onNavigate(`/dashboard/inventory/${positionKey(p)}`)}
                           className="cursor-pointer group"
                         >
                           <span className="font-bold text-accent-muted group-hover:text-accent-subtle group-hover:underline">
@@ -646,7 +656,7 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                       {/* Name & Desc */}
                       <td className="p-3 max-w-xs">
                         <div
-                          onClick={() => onNavigate(`/dashboard/inventory/${p.id}`)}
+                          onClick={() => onNavigate(`/dashboard/inventory/${positionKey(p)}`)}
                           className="font-medium text-primary truncate cursor-pointer hover:text-accent-hover transition"
                         >
                           {p.name}
@@ -729,7 +739,7 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
 
                           {/* View details */}
                           <button
-                            onClick={() => onNavigate(`/dashboard/inventory/${p.id}`)}
+                            onClick={() => onNavigate(`/dashboard/inventory/${positionKey(p)}`)}
                             title="View Product Details"
                             className="p-1 rounded text-muted hover:text-primary hover:bg-card-hover transition cursor-pointer"
                           >
@@ -831,9 +841,10 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                 </div>
                 <input
                   type="number"
-                  min={1}
+                  min={movementType === 'adjustment' ? 0 : 0.001}
+                  step="0.001"
                   value={movementQty}
-                  onChange={(e) => setMovementQty(parseInt(e.target.value, 10) || 0)}
+                  onChange={(e) => setMovementQty(Number(e.target.value))}
                   className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-sm text-on-control font-mono"
                   required
                 />

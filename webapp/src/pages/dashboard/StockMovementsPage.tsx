@@ -1,3 +1,4 @@
+import { positionKey } from '@/lib/supabase/inventoryPersistence';
 import React, { useState, useMemo } from 'react';
 import {
   ArrowDownUp,
@@ -143,7 +144,7 @@ export const StockMovementsPage: React.FC<StockMovementsPageProps> = ({ onNaviga
                 filteredMovements.map((m) => {
                   const p = products.find((prod) => prod.id === m.product_id);
                   const loc = locations.find((l) => l.id === m.location_id);
-                  const isPositive = m.movement_type === 'stock_in' || m.movement_type === 'return';
+                  const isPositive = m.quantity_delta != null ? m.quantity_delta >= 0 : m.quantity_after >= m.quantity_before;
 
                   return (
                     <tr key={m.id} className="hover:bg-card-hover/40 transition">
@@ -169,7 +170,7 @@ export const StockMovementsPage: React.FC<StockMovementsPageProps> = ({ onNaviga
                       <td className="p-3 font-mono">
                         {p ? (
                           <button
-                            onClick={() => onNavigate(`/dashboard/inventory/${p.id}`)}
+                            onClick={() => onNavigate(`/dashboard/inventory/${positionKey(p)}`)}
                             className="text-left font-bold text-accent-muted hover:underline cursor-pointer"
                           >
                             {p.sku}

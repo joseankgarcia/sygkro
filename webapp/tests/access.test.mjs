@@ -17,6 +17,7 @@ async function load(path, stubs) {
 const storeStub = { useInventoryStore: () => globalThis.__accessTestStore };
 const componentStub = new Proxy({}, { get: () => () => null });
 const { DashboardLayout } = await load('../src/components/layout/DashboardLayout.tsx', {
+  '@/lib/supabase/inventoryPersistence': await load('../src/lib/supabase/inventoryPersistence.ts', {}),
   '@/lib/store/inventoryStore': storeStub,
   './DashboardSidebar': componentStub, './DashboardHeader': componentStub,
   '@/components/search/GlobalSearchModal': componentStub,
@@ -76,6 +77,7 @@ test('authenticated manager and guest retain inventory route access', () => {
 });
 
 const { InventoryStoreProvider, useInventoryStore } = await load('../src/lib/store/inventoryStore.tsx', {
+  '@/lib/supabase/inventoryPersistence': await load('../src/lib/supabase/inventoryPersistence.ts', {}),
   '@/lib/supabase/client': {
     getSupabaseClient: () => globalThis.__authTestClient,
     isSupabaseConfigured: true,
@@ -113,7 +115,7 @@ test('inventory loading requests only the authenticated user, never the director
       const calls = [];
       queries.push({ table, calls });
       const result = { data: table === 'current_user_access' ? { user_id: id, is_active: true, role_code: 'guest', permissions: ['inventory.read'] } : [], error: null };
-      const query = { select: () => query, eq: (...args) => { calls.push(args); return query; }, maybeSingle: async () => result, then: (resolve) => Promise.resolve(result).then(resolve) };
+      const query = { select: () => query, order: () => query, range: () => query, eq: (...args) => { calls.push(args); return query; }, maybeSingle: async () => result, then: (resolve) => Promise.resolve(result).then(resolve) };
       return query;
     },
     schema() { return this; },

@@ -12,6 +12,7 @@ import {
   MovementType,
   Role,
 } from '@/types/inventory';
+import { inventoryWriter, resolveProduct, databaseMessage, type SaveResult } from '@/lib/supabase/inventoryPersistence';
 import { getSupabaseClient, isSupabaseConfigured, supabaseConfigurationError } from '@/lib/supabase/client';
 
 interface InventoryStoreContextType {
@@ -37,10 +38,10 @@ interface InventoryStoreContextType {
   signOut: () => Promise<void>;
   addProduct: (
     product: Omit<Product, 'id' | 'created_at' | 'updated_at' | 'organization_id'>
-  ) => { success: boolean; error?: string; product?: Product };
-  updateProduct: (id: string, product: Partial<Product>) => { success: boolean; error?: string };
-  archiveProduct: (id: string) => { success: boolean; error?: string };
-  deleteProduct: (id: string) => { success: boolean; error?: string };
+  ) => Promise<SaveResult>;
+  updateProduct: (id: string, product: Partial<Product>) => Promise<SaveResult>;
+  archiveProduct: (id: string) => Promise<SaveResult>;
+  deleteProduct: (id: string) => Promise<SaveResult>;
 
   recordMovement: (data: {
     product_id: string;
@@ -48,25 +49,27 @@ interface InventoryStoreContextType {
     quantity: number;
     reason: string;
     reference?: string;
-    location_id?: string;
-  }) => Promise<{ success: boolean; error?: string }>;
+    location_id: string;
+    uom_id: number;
+  }) => Promise<SaveResult>;
 
   initiateTransfer: (data: {
     product_id: string;
+    uom_id: number;
     source_location_id: string;
     destination_location_id: string;
     quantity: number;
-  }) => Promise<{ success: boolean; error?: string }>;
+  }) => Promise<SaveResult>;
 
-  completeTransfer: (id: string) => { success: boolean; error?: string };
-  cancelTransfer: (id: string) => { success: boolean; error?: string };
+  completeTransfer: (id: string) => Promise<SaveResult>;
+  cancelTransfer: (id: string) => Promise<SaveResult>;
 
-  addCategory: (cat: { name: string; description?: string }) => { success: boolean; error?: string };
+  addCategory: (cat: { name: string; description?: string }) => Promise<SaveResult>;
   updateCategory: (
     id: string,
     cat: { name: string; description?: string }
-  ) => { success: boolean; error?: string };
-  deleteCategory: (id: string) => { success: boolean; error?: string };
+  ) => Promise<SaveResult>;
+  deleteCategory: (id: string) => Promise<SaveResult>;
 
   addSupplier: (
     sup: Omit<Supplier, 'id' | 'created_at' | 'updated_at' | 'organization_id'>
@@ -76,9 +79,9 @@ interface InventoryStoreContextType {
 
   addLocation: (
     loc: Omit<Location, 'id' | 'created_at' | 'updated_at' | 'organization_id'>
-  ) => { success: boolean; error?: string };
-  updateLocation: (id: string, loc: Partial<Location>) => { success: boolean; error?: string };
-  deleteLocation: (id: string) => { success: boolean; error?: string };
+  ) => Promise<SaveResult>;
+  updateLocation: (id: string, loc: Partial<Location>) => Promise<SaveResult>;
+  deleteLocation: (id: string) => Promise<SaveResult>;
 
   updateOrganization: (data: Partial<Organization>) => void;
 
@@ -152,6 +155,8 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
   const [inventoryError, setInventoryError] = useState<string | null>(null);
   const [authRevision, setAuthRevision] = useState(0);
   const loadSequence = useRef(0);
+  const saving = useRef(false);
+  const refreshRequired = useRef(false);
 
   const clearAccountState = useCallback(() => {
     ++loadSequence.current;
@@ -186,15 +191,13 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
    *
    * The read-side now comes from the new Supabase catering schema.
    *
-   * Existing write actions are temporarily kept as in-memory operations so the
-   * current UI continues to compile while the write-side is migrated to the new
-   * RPC/event-ledger model. A page refresh will restore the authoritative state
-   * from Supabase.
+   * Product, location, category and inventory writes use Supabase. Legacy
+   * supplier/organization compatibility actions remain outside Phase 1.
    */
 
-  const loadSupabaseData = useCallback(async () => {
+  const loadSupabaseData = useCallback(async (background = false): Promise<Product[] | undefined> => {
     const sequence = ++loadSequence.current;
-    setIsLoaded(false);
+    if (!background) setIsLoaded(false);
     setInventoryError(null);
 
     // Remove any stale StockFlow browser data left by the old application.
@@ -221,6 +224,7 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
       setUsers([]);
       setCurrentUser(EMPTY_USER);
       setIsLoaded(true);
+      if (background) throw new Error(supabaseConfigurationError);
       return;
     }
 
@@ -229,54 +233,54 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
 
       // The shared client attaches this session's access token to all reads.
       const { data: { session }, error: sessionError } = await supabase.auth.getSession();
-      if (sequence !== loadSequence.current) return;
+      if (sequence !== loadSequence.current) { if (background) throw new Error('Account or inventory changed during refresh. Reload inventory.'); return; }
       if (sessionError) throw sessionError;
       if (!session) throw new Error('Sign in with Supabase to load inventory. No authenticated session is available.');
       const currentAccessResult = await supabase.from('current_user_access').select('*').maybeSingle();
-      if (sequence !== loadSequence.current) return;
+      if (sequence !== loadSequence.current) { if (background) throw new Error('Account or inventory changed during refresh. Reload inventory.'); return; }
       if (currentAccessResult.error) throw currentAccessResult.error;
       if (!currentAccessResult.data || currentAccessResult.data.user_id !== session.user.id || currentAccessResult.data.is_active !== true) {
         throw new Error('Your application account is disabled or unavailable. Contact an administrator.');
       }
 
+      const readAll = async (table: string, order: string) => {
+        const rows: any[] = [];
+        for (let start = 0; ;) {
+          const result = await supabase.from(table).select('*').order(order).range(start, start + 499);
+          if (result.error) return { data: null, error: result.error };
+          const page = result.data ?? [];
+          if (page.length === 0) return { data: rows, error: null };
+          rows.push(...page);
+          // Advance by the returned size, even if the project's API row cap is
+          // lower than 500. A short page alone does not prove end-of-data.
+          start += page.length;
+        }
+      };
       const [
         categoriesResult,
         locationsResult,
         inventoryResult,
         eventsResult,
         usersResult,
+        catalogueResult,
+        unitsResult,
+        pathsResult,
       ] = await Promise.all([
-        supabase.from('categories').select('*'),
-        supabase.from('location_paths').select('*'),
-        supabase.schema('public').from('inventory_current').select('*'),
-        supabase.from('inventory_events').select('*'),
+        readAll('categories', 'category_id'),
+        readAll('locations', 'location_id'),
+        readAll('inventory_current', 'inventory_level_id'),
+        (currentAccessResult.data.permissions ?? []).includes('inventory.history') ? readAll('inventory_events', 'event_id') : Promise.resolve({ data: [], error: null }),
         supabase.from('app_users').select('*').eq('user_id', session.user.id),
+        readAll('products', 'product_id'),
+        readAll('units_of_measure', 'uom_id'),
+        readAll('location_paths', 'location_id'),
       ]);
 
-      if (sequence !== loadSequence.current) return;
+      if (sequence !== loadSequence.current) { if (background) throw new Error('Account or inventory changed during refresh. Reload inventory.'); return; }
 
-      if (categoriesResult.error) {
-        console.error('Failed to load categories:', categoriesResult.error);
+      for (const result of [categoriesResult, locationsResult, inventoryResult, eventsResult, usersResult, catalogueResult, unitsResult, pathsResult]) {
+        if (result.error) throw result.error;
       }
-
-      if (locationsResult.error) {
-        console.error('Failed to load locations:', locationsResult.error);
-      }
-
-      if (inventoryResult.error) {
-        console.error('Failed to load inventory:', inventoryResult.error);
-        setInventoryError(`Unable to load inventory (${inventoryResult.error.code}): ${inventoryResult.error.message}`);
-      }
-
-      if (usersResult.error) {
-        console.error('Failed to load users:', usersResult.error);
-      }
-
-      if (eventsResult.error) {
-        console.error('Failed to load inventory movements:', eventsResult.error);
-        setInventoryError(`Unable to load inventory movements (${eventsResult.error.code}): ${eventsResult.error.message}`);
-      }
-
       const mappedCategories: Category[] = (categoriesResult.data ?? [])
         .filter((row: any) => row.is_active !== false)
         .map((row: any) => ({
@@ -295,13 +299,20 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
           organization_id: '',
           name: String(row.location_name ?? row.name ?? row.full_path ?? ''),
           code: String(row.location_code ?? row.code ?? ''),
-          address: '',
-          description: String(row.full_path ?? row.description ?? ''),
+          address: row.address ?? '',
+          description: String((pathsResult.data ?? []).find((p: any) => p.location_id === row.location_id)?.full_path ?? row.description ?? ''),
           created_at: row.created_at ?? '',
           updated_at: row.updated_at ?? row.created_at ?? '',
         })) as Location[];
 
-      const mappedProducts: Product[] = (inventoryResult.data ?? []).map((row: any) => {
+      const catalogue = new Map<string, any>((catalogueResult.data ?? []).map((p: any) => [p.product_id, p]));
+      const inventoryRows = [...(inventoryResult.data ?? [])];
+      const positionedIds = new Set(inventoryRows.map((row: any) => row.product_id));
+      for (const p of catalogueResult.data ?? []) {
+        if (!positionedIds.has(p.product_id)) inventoryRows.push({ ...p, product_active: p.is_active, uom_id: p.default_uom_id });
+      }
+      const mappedProducts: Product[] = inventoryRows.map((inventoryRow: any) => {
+        const row = { ...catalogue.get(inventoryRow.product_id), ...inventoryRow };
         const productId = String(row.product_id ?? row.id ?? '');
         const itemNumber = row.item_no ?? row.item_number ?? '';
         const code =
@@ -313,12 +324,12 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
         return {
           id: productId,
           organization_id: '',
-          sku: String(code ?? ''),
+          sku: String(row.sku || code || ''),
           barcode: row.barcode ?? '',
           name: String(row.product_name ?? row.name ?? 'Unnamed Product'),
           description: row.description ?? '',
           category_id: row.category_id ?? undefined,
-          supplier_id: '',
+          supplier_id: row.supplier_id ?? '',
           location_id: row.location_id ?? undefined,
           uom_id: row.uom_id == null ? undefined : Number(row.uom_id),
           location: {
@@ -331,7 +342,7 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
             updated_at: '',
           },
           unit: String(
-            row.uom_code ??
+            (unitsResult.data ?? []).find((u: any) => Number(u.uom_id) === Number(row.uom_id))?.code ?? row.uom_code ??
               row.uom_name ??
               row.unit_code ??
               row.unit_name ??
@@ -343,10 +354,10 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
           quantity: Number(row.quantity_on_hand ?? row.quantity ?? 0),
           reorder_level: Number(row.reorder_level ?? row.low_stock_threshold ?? 0),
           reorder_quantity: Number(row.reorder_quantity ?? 0),
-          status:
+          status: row.lifecycle_status ?? (
             row.product_active === false || row.is_active === false
               ? 'archived'
-              : 'active',
+              : 'active'),
           image_url: row.image_url ?? '',
           notes: row.notes ?? '',
           created_by: row.created_by ?? undefined,
@@ -422,6 +433,8 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
           id: String(row.event_id),
           organization_id: '',
           product_id: String(row.product_id),
+          uom_id: Number(row.uom_id),
+          quantity_delta: quantityDelta,
           location_id: String(row.location_id),
           movement_type: movementType,
           quantity: eventType === 'COUNT' ? Math.abs(quantityDelta) : Math.abs(quantityDelta),
@@ -442,6 +455,7 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
           id: groupId,
           organization_id: '',
           product_id: String(row.product_id),
+          uom_id: Number(row.uom_id),
           source_location_id: '',
           destination_location_id: '',
           quantity: 0,
@@ -463,16 +477,23 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
       // transfers, or movement tables directly.
       setSuppliers([]);
       setAuditLogs([]);
+      refreshRequired.current = false;
+      return mappedProducts;
     } catch (error) {
-      if (sequence !== loadSequence.current) return;
+      if (sequence !== loadSequence.current) { if (background) throw new Error('Account or inventory changed during refresh. Reload inventory.'); return; }
       console.error('Failed to load Supabase catering data:', error);
+      if (background) {
+        refreshRequired.current = true;
+        setInventoryError(databaseMessage(error));
+        throw error;
+      }
       setPermissions([]);
       setOrganization(EMPTY_ORGANIZATION);
       setSuppliers([]);
       setMovements([]);
       setTransfers([]);
       setAuditLogs([]);
-      setInventoryError(error instanceof Error ? error.message : 'Unable to load inventory. Check your connection and try again.');
+      setInventoryError(databaseMessage(error));
       setIsSupabaseActive(false);
       setProducts([]);
       setCategories([]);
@@ -543,591 +564,55 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
 
   const enrichedProducts = products.map(enrichProduct);
 
-  /*
-   * --------------------------------------------------------------------------
-   * TEMPORARY WRITE-SIDE COMPATIBILITY
-   * --------------------------------------------------------------------------
-   * These functions preserve the existing page contracts while the write-side
-   * is migrated to the new Supabase schema. They modify React state only.
-   *
-   * The database remains authoritative. Refreshing the page reloads Supabase.
-   * --------------------------------------------------------------------------
-   */
-
-  const addProduct = useCallback(
-    (productData: Omit<Product, 'id' | 'created_at' | 'updated_at' | 'organization_id'>) => {
-      if ((currentUser.role === 'viewer' || currentUser.role === 'guest')) {
-        return {
-          success: false,
-          error: 'Viewer role does not have permission to add products.',
-        };
-      }
-
-      const existingSku = products.find(
-        (p) => p.sku.toLowerCase() === productData.sku.trim().toLowerCase()
-      );
-
-      if (existingSku) {
-        return {
-          success: false,
-          error: `SKU "${productData.sku}" is already in use by another product.`,
-        };
-      }
-
-      const now = new Date().toISOString();
-
-      const newProduct: Product = {
-        ...productData,
-        id: crypto.randomUUID(),
-        organization_id: organization.id,
-        sku: productData.sku.trim().toUpperCase(),
-        created_by: currentUser.id,
-        updated_by: currentUser.id,
-        created_at: now,
-        updated_at: now,
-      } as Product;
-
-      setProducts((prev) => [newProduct, ...prev]);
-
-      if (newProduct.quantity > 0) {
-        const initialMovement: InventoryMovement = {
-          id: crypto.randomUUID(),
-          organization_id: organization.id,
-          product_id: newProduct.id,
-          location_id: newProduct.location_id,
-          movement_type: 'stock_in',
-          quantity: newProduct.quantity,
-          quantity_before: 0,
-          quantity_after: newProduct.quantity,
-          reason: 'Initial stock on product creation',
-          reference: 'INIT-' + newProduct.sku,
-          performed_by: currentUser.id,
-          performer_name: `${currentUser.first_name} ${currentUser.last_name}`.trim(),
-          created_at: now,
-        } as InventoryMovement;
-
-        setMovements((prev) => [initialMovement, ...prev]);
-      }
-
-      logAudit(
-        'PRODUCT_CREATED_LOCAL_ONLY',
-        'product',
-        newProduct.id,
-        {},
-        {
-          sku: newProduct.sku,
-          name: newProduct.name,
-          quantity: newProduct.quantity,
-        }
-      );
-
-      return {
-        success: true,
-        product: enrichProduct(newProduct),
-      };
-    },
-    [currentUser, products, organization.id, logAudit, enrichProduct]
-  );
-
-  const updateProduct = useCallback(
-    (id: string, updates: Partial<Product>) => {
-      if ((currentUser.role === 'viewer' || currentUser.role === 'guest')) {
-        return {
-          success: false,
-          error: 'Viewer role does not have permission to edit products.',
-        };
-      }
-
-      const target = products.find((p) => p.id === id);
-
-      if (!target) {
-        return {
-          success: false,
-          error: 'Product not found.',
-        };
-      }
-
-      if (updates.sku && updates.sku.toLowerCase() !== target.sku.toLowerCase()) {
-        const existing = products.find(
-          (p) =>
-            p.id !== id &&
-            p.sku.toLowerCase() === updates.sku!.trim().toLowerCase()
-        );
-
-        if (existing) {
-          return {
-            success: false,
-            error: `SKU "${updates.sku}" is already assigned to another product.`,
-          };
-        }
-      }
-
-      const now = new Date().toISOString();
-
-      const updatedProduct: Product = {
-        ...target,
-        ...updates,
-        sku: updates.sku ? updates.sku.trim().toUpperCase() : target.sku,
-        updated_by: currentUser.id,
-        updated_at: now,
-      };
-
-      setProducts((prev) =>
-        prev.map((p) => (p.id === id ? updatedProduct : p))
-      );
-
-      logAudit('PRODUCT_UPDATED_LOCAL_ONLY', 'product', id, target, updates);
-
-      return { success: true };
-    },
-    [currentUser, products, logAudit]
-  );
-
-  const archiveProduct = useCallback(
-    (id: string) => {
-      if (currentUser.role !== 'admin' && currentUser.role !== 'manager') {
-        return {
-          success: false,
-          error: 'Only Administrators and Managers can archive products.',
-        };
-      }
-
-      const target = products.find((p) => p.id === id);
-
-      if (!target) {
-        return {
-          success: false,
-          error: 'Product not found.',
-        };
-      }
-
-      const now = new Date().toISOString();
-
-      setProducts((prev) =>
-        prev.map((p) =>
-          p.id === id
-            ? {
-                ...p,
-                status: 'archived',
-                updated_at: now,
-              }
-            : p
-        )
-      );
-
-      logAudit(
-        'PRODUCT_ARCHIVED_LOCAL_ONLY',
-        'product',
-        id,
-        { status: target.status },
-        { status: 'archived' }
-      );
-
-      return { success: true };
-    },
-    [currentUser, products, logAudit]
-  );
-
-  const deleteProduct = useCallback(
-    (id: string) => {
-      if (currentUser.role !== 'admin') {
-        return {
-          success: false,
-          error: 'Only Administrators can permanently delete products.',
-        };
-      }
-
-      const target = products.find((p) => p.id === id);
-
-      if (!target) {
-        return {
-          success: false,
-          error: 'Product not found.',
-        };
-      }
-
-      setProducts((prev) => prev.filter((p) => p.id !== id));
-
-      logAudit(
-        'PRODUCT_DELETED_LOCAL_ONLY',
-        'product',
-        id,
-        {
-          sku: target.sku,
-          name: target.name,
-        },
-        {}
-      );
-
-      return { success: true };
-    },
-    [currentUser, products, logAudit]
-  );
-
-  const recordMovement = useCallback(
-    async (data: {
-      product_id: string;
-      movement_type: MovementType;
-      quantity: number;
-      reason: string;
-      reference?: string;
-      location_id?: string;
-    }) => {
-      if ((currentUser.role === 'viewer' || currentUser.role === 'guest')) {
-        return {
-          success: false,
-          error: 'Viewer role cannot record inventory movements.',
-        };
-      }
-
-      const product = products.find((p) => p.id === data.product_id);
-
-      if (!product) {
-        return {
-          success: false,
-          error: 'Product not found.',
-        };
-      }
-
-      const qty = Math.max(0, Number(data.quantity));
-      if (!Number.isFinite(qty)) {
-        return { success: false, error: 'Quantity must be a valid number.' };
-      }
-      const currentQty = Number(product.quantity ?? 0);
-      if (!supabase) return { success: false, error: 'Supabase is not available.' };
-      const locationId = data.location_id || product.location_id;
-      const uomId = product.uom_id;
-      if (!locationId || uomId == null) {
-        return { success: false, error: 'This inventory position has no location or unit of measure.' };
-      }
-      if (qty === 0 && data.movement_type !== 'adjustment') {
-        return { success: false, error: 'Quantity must be greater than zero.' };
-      }
-
-      let error: { code?: string; message: string } | null = null;
-      if (data.movement_type === 'adjustment') {
-        const result = await supabase.rpc('record_inventory_count', {
-          p_product_id: product.id,
-          p_location_id: locationId,
-          p_uom_id: uomId,
-          p_counted_quantity: qty,
-          p_notes: data.reason.trim() || null,
-        });
-        error = result.error;
-      } else {
-        const eventType = ['stock_in', 'return'].includes(data.movement_type)
-          ? 'RECEIVE'
-          : 'ISSUE';
-        const quantityDelta = eventType === 'RECEIVE' ? qty : -qty;
-        if (eventType === 'ISSUE' && currentQty - qty < 0) {
-          return {
-            success: false,
-            error: `Insufficient stock. Current quantity is ${currentQty} ${product.unit}.`,
-          };
-        }
-        const result = await supabase.from('inventory_events').insert({
-          product_id: product.id,
-          location_id: locationId,
-          uom_id: uomId,
-          event_type: eventType,
-          quantity_delta: quantityDelta,
-          notes: data.reason.trim() || null,
-          reference: data.reference?.trim() || null,
-        }).select('event_id').single();
-        error = result.error;
-      }
-
-      if (error) {
-        return {
-          success: false,
-          error: `${error.code ? `${error.code}: ` : ''}${error.message}`,
-        };
-      }
-      await loadSupabaseData();
-      return { success: true };
-    },
-    [currentUser, products, supabase, loadSupabaseData]
-  );
-
-  const initiateTransfer = useCallback(
-    async (data: {
-      product_id: string;
-      source_location_id: string;
-      destination_location_id: string;
-      quantity: number;
-    }) => {
-      if ((currentUser.role === 'viewer' || currentUser.role === 'guest')) {
-        return {
-          success: false,
-          error: 'Viewer role cannot initiate transfers.',
-        };
-      }
-
-      if (data.source_location_id === data.destination_location_id) {
-        return {
-          success: false,
-          error: 'Source and destination locations must be different.',
-        };
-      }
-
-      const product = products.find((p) => p.id === data.product_id);
-
-      if (!product) {
-        return {
-          success: false,
-          error: 'Product not found.',
-        };
-      }
-
-      if (Number(product.quantity ?? 0) < data.quantity) {
-        return {
-          success: false,
-          error: `Available stock (${product.quantity}) is less than transfer quantity (${data.quantity}).`,
-        };
-      }
-
-      const uomId = product.uom_id;
-      if (!supabase || uomId == null) {
-        return { success: false, error: 'Supabase inventory position is unavailable.' };
-      }
-      const result = await supabase.rpc('transfer_inventory', {
-        p_product_id: data.product_id,
-        p_uom_id: uomId,
-        p_from_location_id: data.source_location_id,
-        p_to_location_id: data.destination_location_id,
-        p_quantity: data.quantity,
-        p_notes: null,
-      });
-      if (result.error) {
-        return {
-          success: false,
-          error: `${result.error.code ? `${result.error.code}: ` : ''}${result.error.message}`,
-        };
-      }
-      await loadSupabaseData();
-      return { success: true };
-    },
-    [currentUser, products, supabase, loadSupabaseData]
-  );
-
-  const completeTransfer = useCallback(
-    (id: string) => {
-      if ((currentUser.role === 'viewer' || currentUser.role === 'guest')) {
-        return {
-          success: false,
-          error: 'Permission denied.',
-        };
-      }
-
-      const transfer = transfers.find((t) => t.id === id);
-
-      if (!transfer || transfer.status === 'completed') {
-        return {
-          success: false,
-          error: 'Transfer not eligible for completion.',
-        };
-      }
-
-      const product = products.find((p) => p.id === transfer.product_id);
-      const now = new Date().toISOString();
-
-      if (product) {
-        setProducts((prev) =>
-          prev.map((p) =>
-            p.id === product.id
-              ? {
-                  ...p,
-                  location_id: transfer.destination_location_id,
-                  updated_at: now,
-                }
-              : p
-          )
-        );
-      }
-
-      setTransfers((prev) =>
-        prev.map((t) =>
-          t.id === id
-            ? {
-                ...t,
-                status: 'completed',
-                completed_by: currentUser.id,
-                completed_at: now,
-              }
-            : t
-        )
-      );
-
-      const movement: InventoryMovement = {
-        id: crypto.randomUUID(),
-        organization_id: organization.id,
-        product_id: transfer.product_id,
-        location_id: transfer.destination_location_id,
-        movement_type: 'transfer',
-        quantity: transfer.quantity,
-        quantity_before: product?.quantity || transfer.quantity,
-        quantity_after: product?.quantity || transfer.quantity,
-        reason: `Location transfer completed from ${
-          locations.find((l) => l.id === transfer.source_location_id)?.code ?? ''
-        } to ${
-          locations.find((l) => l.id === transfer.destination_location_id)?.code ?? ''
-        }`,
-        reference: `TRF-${transfer.id}`,
-        performed_by: currentUser.id,
-        performer_name: `${currentUser.first_name} ${currentUser.last_name}`.trim(),
-        created_at: now,
-      } as InventoryMovement;
-
-      setMovements((prev) => [movement, ...prev]);
-
-      logAudit(
-        'TRANSFER_COMPLETED_LOCAL_ONLY',
-        'transfer',
-        id,
-        { status: transfer.status },
-        { status: 'completed' }
-      );
-
-      return { success: true };
-    },
-    [currentUser, transfers, products, organization.id, locations, logAudit]
-  );
-
-  const cancelTransfer = useCallback(
-    (id: string) => {
-      if (currentUser.role !== 'admin' && currentUser.role !== 'manager') {
-        return {
-          success: false,
-          error: 'Only Managers and Admins can cancel transfers.',
-        };
-      }
-
-      setTransfers((prev) =>
-        prev.map((t) =>
-          t.id === id
-            ? {
-                ...t,
-                status: 'cancelled',
-              }
-            : t
-        )
-      );
-
-      logAudit(
-        'TRANSFER_CANCELLED_LOCAL_ONLY',
-        'transfer',
-        id,
-        {},
-        { status: 'cancelled' }
-      );
-
-      return { success: true };
-    },
-    [currentUser, logAudit]
-  );
-
-  const addCategory = useCallback(
-    (cat: { name: string; description?: string }) => {
-      if ((currentUser.role === 'viewer' || currentUser.role === 'guest') || currentUser.role === 'staff') {
-        return {
-          success: false,
-          error: 'Only Admins and Managers can add categories.',
-        };
-      }
-
-      const existing = categories.find(
-        (c) => c.name.toLowerCase() === cat.name.trim().toLowerCase()
-      );
-
-      if (existing) {
-        return {
-          success: false,
-          error: 'Category with this name already exists.',
-        };
-      }
-
-      const now = new Date().toISOString();
-
-      const newCategory: Category = {
-        id: crypto.randomUUID(),
-        organization_id: organization.id,
-        name: cat.name.trim(),
-        description: cat.description?.trim(),
-        created_at: now,
-        updated_at: now,
-      } as Category;
-
-      setCategories((prev) => [...prev, newCategory]);
-
-      logAudit(
-        'CATEGORY_CREATED_LOCAL_ONLY',
-        'category',
-        newCategory.id,
-        {},
-        newCategory
-      );
-
-      return { success: true };
-    },
-    [currentUser, categories, organization.id, logAudit]
-  );
-
-  const updateCategory = useCallback(
-    (id: string, cat: { name: string; description?: string }) => {
-      if ((currentUser.role === 'viewer' || currentUser.role === 'guest') || currentUser.role === 'staff') {
-        return {
-          success: false,
-          error: 'Permission denied.',
-        };
-      }
-
-      const now = new Date().toISOString();
-
-      setCategories((prev) =>
-        prev.map((c) =>
-          c.id === id
-            ? {
-                ...c,
-                ...cat,
-                updated_at: now,
-              }
-            : c
-        )
-      );
-
-      logAudit('CATEGORY_UPDATED_LOCAL_ONLY', 'category', id, {}, cat);
-
-      return { success: true };
-    },
-    [currentUser, logAudit]
-  );
-
-  const deleteCategory = useCallback(
-    (id: string) => {
-      if (currentUser.role !== 'admin' && currentUser.role !== 'manager') {
-        return {
-          success: false,
-          error: 'Permission denied.',
-        };
-      }
-
-      const count = products.filter((p) => p.category_id === id).length;
-
-      if (count > 0) {
-        return {
-          success: false,
-          error: `Cannot delete category: ${count} product(s) are currently assigned to it.`,
-        };
-      }
-
-      setCategories((prev) => prev.filter((c) => c.id !== id));
-
-      logAudit('CATEGORY_DELETED_LOCAL_ONLY', 'category', id, {}, {});
-
-      return { success: true };
-    },
-    [currentUser, products, logAudit]
-  );
+  const write = async (permission: string, action: (writer: ReturnType<typeof inventoryWriter>) => Promise<SaveResult>): Promise<SaveResult> => {
+    if (!hasPermission(permission)) return { success: false, error: 'Permission denied.' };
+    if (!supabase) return { success: false, error: supabaseConfigurationError };
+    if (saving.current) return { success: false, error: 'Another save is in progress.' };
+    if (refreshRequired.current || inventoryError) return { success: false, error: 'Reload inventory successfully before making changes.' };
+    saving.current = true;
+    try {
+      let refreshed: Product[] | undefined;
+      const result = await action(inventoryWriter(supabase, async () => { refreshed = await loadSupabaseData(true); }));
+      if (result.warning) { refreshRequired.current = true; setInventoryError(result.warning); }
+      if (result.position) result.product = refreshed?.find(p => p.id === result.position!.product_id &&
+        (p.location_id || null) === result.position!.location_id && p.uom_id === result.position!.uom_id);
+      return result;
+    } catch (error) { return { success: false, error: databaseMessage(error) }; }
+    finally { saving.current = false; }
+  };
+  const addProduct = (data: Partial<Product>) => write('products.write', writer => writer.saveProduct(data));
+  const updateProduct = (key: string, data: Partial<Product>) => write('products.write', writer => {
+    const original = resolveProduct(products, key);
+    if (!original) throw new Error('Select an exact inventory position before editing.');
+    if (data.status && data.status !== original.status && !hasPermission('products.archive')) throw new Error('Permission denied: products.archive is required.');
+    return writer.saveProduct({ ...original, ...data }, original);
+  });
+  const archiveProduct = (id: string) => write('products.archive', writer => writer.archive(id));
+  // Safe soft deletion, preserving catalogue and immutable inventory history.
+  const deleteProduct = archiveProduct;
+  const recordMovement = (data: { product_id: string; location_id: string; uom_id: number; movement_type: MovementType; quantity: number; reason: string; reference?: string }) => {
+    const permission = data.movement_type === 'adjustment' ? 'inventory.count'
+      : ['stock_in', 'return'].includes(data.movement_type) ? 'inventory.receive' : 'inventory.issue';
+    return write(permission, writer => {
+      if (!data.location_id || data.uom_id == null) throw new Error('An exact inventory location and UOM are required.');
+      const position = products.find(p => p.id === data.product_id && p.location_id === data.location_id && p.uom_id === data.uom_id);
+      if (!position || position.status !== 'active') throw new Error('Active inventory position not found.');
+      return writer.movement(data);
+    });
+  };
+  const initiateTransfer = (data: { product_id: string; uom_id: number; source_location_id: string; destination_location_id: string; quantity: number }) => write('inventory.transfer', writer => {
+    const position = products.find(p => p.id === data.product_id && p.location_id === data.source_location_id && p.uom_id === data.uom_id);
+    if (!position || position.status !== 'active') throw new Error('Active source inventory position not found.');
+    return writer.transfer(data);
+  });
+  const completeTransfer = async (_id: string): Promise<SaveResult> => ({ success: false, error: 'Transfers commit immediately; pending completion is not supported by this database.' });
+  const cancelTransfer = async (_id: string): Promise<SaveResult> => ({ success: false, error: 'Committed transfers cannot be cancelled. Record a reverse transfer.' });
+  const addCategory = (data: { name: string; description?: string }) => write('products.write', writer => writer.addCategory(data));
+  const updateCategory = (id: string, data: { name: string; description?: string }) => write('products.write', writer => writer.updateCategory(id, data));
+  const deleteCategory = (id: string) => write('products.write', writer => {
+    if (products.some(p => p.category_id === id)) throw new Error('Reassign products before deleting this category.');
+    return writer.deactivateCategory(id);
+  });
 
   // Suppliers are not part of the new normalized catering schema.
   // These compatibility functions only preserve existing page contracts.
@@ -1221,107 +706,9 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
     [currentUser, products]
   );
 
-  const addLocation = useCallback(
-    (loc: Omit<Location, 'id' | 'created_at' | 'updated_at' | 'organization_id'>) => {
-      if (currentUser.role !== 'admin') {
-        return {
-          success: false,
-          error: 'Only Administrators can configure locations.',
-        };
-      }
-
-      const existing = locations.find(
-        (l) => l.code.toLowerCase() === loc.code.trim().toLowerCase()
-      );
-
-      if (existing) {
-        return {
-          success: false,
-          error: 'Location code already exists.',
-        };
-      }
-
-      const now = new Date().toISOString();
-
-      const newLocation: Location = {
-        ...loc,
-        id: crypto.randomUUID(),
-        organization_id: organization.id,
-        created_at: now,
-        updated_at: now,
-      } as Location;
-
-      setLocations((prev) => [...prev, newLocation]);
-
-      logAudit(
-        'LOCATION_CREATED_LOCAL_ONLY',
-        'location',
-        newLocation.id,
-        {},
-        newLocation
-      );
-
-      return { success: true };
-    },
-    [currentUser, locations, organization.id, logAudit]
-  );
-
-  const updateLocation = useCallback(
-    (id: string, updates: Partial<Location>) => {
-      if (currentUser.role !== 'admin') {
-        return {
-          success: false,
-          error: 'Only Administrators can edit locations.',
-        };
-      }
-
-      const now = new Date().toISOString();
-
-      setLocations((prev) =>
-        prev.map((l) =>
-          l.id === id
-            ? {
-                ...l,
-                ...updates,
-                updated_at: now,
-              }
-            : l
-        )
-      );
-
-      logAudit('LOCATION_UPDATED_LOCAL_ONLY', 'location', id, {}, updates);
-
-      return { success: true };
-    },
-    [currentUser, logAudit]
-  );
-
-  const deleteLocation = useCallback(
-    (id: string) => {
-      if (currentUser.role !== 'admin') {
-        return {
-          success: false,
-          error: 'Only Administrators can delete locations.',
-        };
-      }
-
-      const count = products.filter((p) => p.location_id === id).length;
-
-      if (count > 0) {
-        return {
-          success: false,
-          error: `Cannot delete location: ${count} product(s) are stored here.`,
-        };
-      }
-
-      setLocations((prev) => prev.filter((l) => l.id !== id));
-
-      logAudit('LOCATION_DELETED_LOCAL_ONLY', 'location', id, {}, {});
-
-      return { success: true };
-    },
-    [currentUser, products, logAudit]
-  );
+  const addLocation = (data: Partial<Location>) => write('locations.manage', writer => writer.addLocation(data));
+  const updateLocation = (id: string, data: Partial<Location>) => write('locations.manage', writer => writer.updateLocation(id, data));
+  const deleteLocation = (id: string) => write('locations.manage', writer => writer.deactivateLocation(id));
 
   const updateOrganization = useCallback(
     (data: Partial<Organization>) => {
@@ -1443,7 +830,7 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
         isLoaded,
         isSupabaseActive,
         inventoryError,
-        reloadInventory: loadSupabaseData,
+        reloadInventory: async () => { await loadSupabaseData(); },
         permissions,
         hasPermission,
         signOut,

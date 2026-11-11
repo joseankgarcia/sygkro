@@ -12,8 +12,12 @@ const bundle = await transform(source.replace(
   "import { useInventoryStore } from '@/lib/store/inventoryStore';",
   'const useInventoryStore = () => globalThis.__inventoryTestStore;',
 ), { loader: 'tsx', format: 'cjs', jsx: 'transform' });
+const helperSource = await readFile(new URL('../src/lib/supabase/inventoryPersistence.ts', import.meta.url), 'utf8');
+const helperBundle = await transform(helperSource, { loader: 'ts', format: 'cjs' });
+const helperModule = { exports: {} };
+new Function('module', 'exports', helperBundle.code)(helperModule, helperModule.exports);
 const module = { exports: {} };
-new Function('require', 'module', 'exports', bundle.code)(createRequire(import.meta.url), module, module.exports);
+new Function('require', 'module', 'exports', bundle.code)((name) => name === '@/lib/supabase/inventoryPersistence' ? helperModule.exports : createRequire(import.meta.url)(name), module, module.exports);
 const { InventoryListPage } = module.exports;
 
 const product = {

@@ -11,6 +11,7 @@ import {
   ScanBarcode,
   Sparkles,
 } from 'lucide-react';
+import { positionKey, resolveProduct } from '@/lib/supabase/inventoryPersistence';
 import { useInventoryStore } from '@/lib/store/inventoryStore';
 import { productSchema, ProductFormData } from '@/lib/validation/schemas';
 import { ProductStatus } from '@/types/inventory';
@@ -28,7 +29,7 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
     useInventoryStore();
 
   const isEditing = Boolean(editProductId);
-  const existingProduct = products.find((p) => p.id === editProductId);
+  const existingProduct = resolveProduct(products, editProductId || '');
 
   const [formData, setFormData] = useState<ProductFormData>({
     name: '',
@@ -49,6 +50,7 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
     notes: '',
   });
 
+  const [isSaving, setIsSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [globalError, setGlobalError] = useState<string | null>(null);
 
@@ -99,8 +101,10 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
     handleChange('barcode', random12);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSaving) return;
+    if (isEditing && !existingProduct) { setGlobalError('Select an exact inventory position from the inventory list before editing.'); return; }
     setErrors({});
     setGlobalError(null);
 
@@ -119,21 +123,26 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
       return;
     }
 
-    if (isEditing && editProductId) {
-      const res = updateProduct(editProductId, result.data);
-      if (res.success) {
-        onNavigate(`/dashboard/inventory/${editProductId}`);
+    setIsSaving(true);
+    try {
+      if (isEditing && editProductId) {
+        const res = await updateProduct(editProductId, result.data);
+        if (res.success) {
+          if (res.warning) alert(res.warning);
+          onNavigate(res.product ? `/dashboard/inventory/${positionKey(res.product)}` : '/dashboard/inventory');
+        } else {
+          setGlobalError(res.error || 'Failed to update product');
+        }
       } else {
-        setGlobalError(res.error || 'Failed to update product');
+        const res = await addProduct(result.data);
+        if (res.success) {
+          if (res.warning) alert(res.warning);
+          onNavigate(res.product ? `/dashboard/inventory/${positionKey(res.product)}` : '/dashboard/inventory');
+        } else {
+          setGlobalError(res.error || 'Failed to save product');
+        }
       }
-    } else {
-      const res = addProduct(result.data);
-      if (res.success && res.product) {
-        onNavigate(`/dashboard/inventory/${res.product.id}`);
-      } else {
-        setGlobalError(res.error || 'Failed to save product');
-      }
-    }
+    } finally { setIsSaving(false); }
   };
 
   return (
@@ -306,6 +315,7 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
               <input
                 type="number"
                 min={0}
+                step="0.001"
                 value={formData.quantity}
                 onChange={(e) => handleChange('quantity', e.target.value)}
                 className="w-full rounded-lg bg-control-inset border border-border px-3 py-2 text-sm font-mono text-on-control"
@@ -450,6 +460,7 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
           </button>
           <button
             type="submit"
+            disabled={isSaving}
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-accent-action hover:bg-accent-action-hover font-semibold text-on-accent transition shadow-sm cursor-pointer"
           >
             <Save className="w-4 h-4" />

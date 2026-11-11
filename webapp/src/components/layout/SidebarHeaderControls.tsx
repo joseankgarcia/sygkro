@@ -1,3 +1,4 @@
+import { positionKey } from '@/lib/supabase/inventoryPersistence';
 import React, { useState } from 'react';
 import { Boxes, Search, Bell, Settings, PanelLeftOpen, PanelLeftClose } from 'lucide-react';
 import { useInventoryStore } from '@/lib/store/inventoryStore';
@@ -89,9 +90,9 @@ export const SidebarHeaderControls: React.FC<SidebarHeaderControlsProps> = ({
                 ) : (
                   criticalProducts.slice(0, 5).map((p) => (
                     <div
-                      key={p.id}
+                      key={positionKey(p)}
                       onClick={() => {
-                        handleNav(`/dashboard/inventory/${p.id}`);
+                        handleNav(`/dashboard/inventory/${positionKey(p)}`);
                       }}
                       className="p-2 rounded-lg bg-slate-800/60 hover:bg-slate-800 border border-slate-700/50 cursor-pointer text-xs"
                     >

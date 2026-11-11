@@ -1,3 +1,4 @@
+import { positionKey } from '@/lib/supabase/inventoryPersistence';
 import React, { useState, useEffect, useMemo } from 'react';
 import { Search, Package, Layers, Truck, MapPin, ArrowRight, X, Sparkles } from 'lucide-react';
 import { useInventoryStore } from '@/lib/store/inventoryStore';
@@ -140,9 +141,9 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
               <div className="space-y-1">
                 {searchResults.products.map((p) => (
                   <button
-                    key={p.id}
+                    key={positionKey(p)}
                     onClick={() => {
-                      onNavigate(`/dashboard/inventory/${p.id}`);
+                      onNavigate(`/dashboard/inventory/${positionKey(p)}`);
                       onClose();
                     }}
                     className="w-full flex items-center justify-between p-2.5 rounded-lg hover:bg-slate-800/80 transition text-left group cursor-pointer"

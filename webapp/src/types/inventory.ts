@@ -107,6 +107,8 @@ export interface InventoryMovement {
   id: string;
   organization_id: string;
   product_id: string;
+  uom_id?: number;
+  quantity_delta?: number;
   location_id?: string;
   movement_type: MovementType;
   quantity: number;
@@ -127,6 +129,7 @@ export interface InventoryTransfer {
   id: string;
   organization_id: string;
   product_id: string;
+  uom_id?: number;
   source_location_id: string;
   destination_location_id: string;
   quantity: number;

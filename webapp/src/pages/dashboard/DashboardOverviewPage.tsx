@@ -1,3 +1,4 @@
+import { positionKey } from '@/lib/supabase/inventoryPersistence';
 import React, { useMemo } from 'react';
 import {
   Package,
@@ -248,8 +249,8 @@ export const DashboardOverviewPage: React.FC<DashboardOverviewPageProps> = ({ on
           <div className="flex-1 space-y-2.5 overflow-y-auto max-h-[320px] pr-1">
             {metrics.outOfStock.map((p) => (
               <div
-                key={p.id}
-                onClick={() => onNavigate(`/dashboard/inventory/${p.id}`)}
+                key={positionKey(p)}
+                onClick={() => onNavigate(`/dashboard/inventory/${positionKey(p)}`)}
                 className="p-2.5 rounded-lg bg-danger-surface/20 border border-danger-border-subtle/40 hover:border-danger-border-hover/60 cursor-pointer transition text-xs"
               >
                 <div className="flex items-center justify-between">
@@ -267,8 +268,8 @@ export const DashboardOverviewPage: React.FC<DashboardOverviewPageProps> = ({ on
 
             {metrics.lowStock.map((p) => (
               <div
-                key={p.id}
-                onClick={() => onNavigate(`/dashboard/inventory/${p.id}`)}
+                key={positionKey(p)}
+                onClick={() => onNavigate(`/dashboard/inventory/${positionKey(p)}`)}
                 className="p-2.5 rounded-lg bg-warning-surface/20 border border-warning-border-subtle/40 hover:border-warning-border-hover/60 cursor-pointer transition text-xs"
               >
                 <div className="flex items-center justify-between">
@@ -317,7 +318,7 @@ export const DashboardOverviewPage: React.FC<DashboardOverviewPageProps> = ({ on
 
         <div className="divide-y divide-border/80">
           {movements.slice(0, 5).map((m) => {
-            const product = products.find((p) => p.id === m.product_id);
+            const product = products.find((p) => p.id === m.product_id && p.location_id === m.location_id && p.uom_id === m.uom_id);
             const isPositive = m.movement_type === 'stock_in' || m.movement_type === 'return';
             return (
               <div key={m.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
