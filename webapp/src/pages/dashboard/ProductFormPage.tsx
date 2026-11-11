@@ -315,7 +315,7 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
               <input
                 type="number"
                 min={0}
-                step="0.001"
+                step="0.5"
                 value={formData.quantity}
                 onChange={(e) => handleChange('quantity', e.target.value)}
                 className="w-full rounded-lg bg-control-inset border border-border px-3 py-2 text-sm font-mono text-on-control"

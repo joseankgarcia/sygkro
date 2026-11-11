@@ -842,7 +842,7 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                 <input
                   type="number"
                   min={movementType === 'adjustment' ? 0 : 0.001}
-                  step="0.001"
+                  step="0.5"
                   value={movementQty}
                   onChange={(e) => setMovementQty(Number(e.target.value))}
                   className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-sm text-on-control font-mono"

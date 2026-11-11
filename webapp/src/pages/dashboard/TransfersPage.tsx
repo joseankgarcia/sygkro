@@ -269,7 +269,7 @@ export const TransfersPage: React.FC<TransfersPageProps> = ({ onNavigate }) => {
                 <input
                   type="number"
                   min={0.001}
-                  step="0.001"
+                  step="0.5"
                   value={qty}
                   onChange={(e) => setQty(Number(e.target.value))}
                   className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control font-mono"

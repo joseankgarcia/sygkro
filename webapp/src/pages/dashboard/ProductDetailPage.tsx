@@ -588,7 +588,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 <input
                   type="number"
                   min={stockMovementType === 'adjustment' ? 0 : 0.001}
-                  step="0.001"
+                  step="0.5"
                   value={stockQty}
                   onChange={(e) => setStockQty(Number(e.target.value))}
                   className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-sm text-on-control font-mono"
@@ -688,7 +688,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 <input
                   type="number"
                   min={0.001}
-                  step="0.001"
+                  step="0.5"
                   max={product.quantity}
                   value={transferQty}
                   onChange={(e) => setTransferQty(Number(e.target.value))}
