@@ -4,3 +4,8 @@ project_id = "sygkro"
 # The handler validates every bearer token with Auth getUser(), including when
 # projects use asymmetric signing keys unsupported by the legacy gateway check.
 verify_jwt = false
+
+[functions.send-bird-email]
+# Handler validates an active admin session or a dedicated server-only worker
+# token for action=process. Public/publishable keys are not worker credentials.
+verify_jwt = false
