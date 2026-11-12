@@ -6,7 +6,7 @@ const source = await readFile(new URL('../supabase/functions/send-bird-email/han
 const compiled = await transform(source, { loader: 'ts', format: 'cjs' });
 const module = { exports: {} };
 new Function('module', 'exports', compiled.code)(module, module.exports);
-const { createBirdEmailHandler, birdHost, emailConfiguration, notificationBody, deliveryOutcome } = module.exports;
+const { createBirdEmailHandler, birdHost, emailConfiguration, notificationBody, deliveryOutcome, birdErrorSummary } = module.exports;
 const workerToken = 'worker-secret-for-local-tests-0123456789';
 const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const testId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -83,7 +83,8 @@ function fixture(options = {}) {
   };
   async function fakeFetch(url, request) {
     http.push({ url, ...request });
-    if (options.providerStatus) return Response.json({ code: options.providerCode ?? 'ERROR' }, { status: options.providerStatus });
+    if (options.providerStatus) return Response.json(options.providerBody ?? { code: options.providerCode ?? 'ERROR' },
+      { status: options.providerStatus, headers: options.providerHeaders });
     if (request.method === 'GET') return Response.json({ id: decodeURIComponent(url.split('/').at(-1)), status: 'delivered', delivered_count: 1 });
     if (JSON.parse(request.body).to[0] === options.failRecipient) return Response.json({ code: 'ERROR' }, { status: 503 });
     const key = request.headers['Idempotency-Key'];
@@ -218,6 +219,32 @@ test('rate limits/server failures retry; invalid send requests stop; missing GET
   const f = fixture({ providerStatus: 404 }); const job = f.jobs.get(id);
   job.provider_message_id = 'em_test'; job.request_body = '{"to":["recipient@example.com"]}'; job.api_host = 'https://us1.platform.bird.com'; job.status = 'accepted';
   await f.invoke(); assert.equal(f.jobs.get(id).status, 'accepted'); assert.equal(f.http[0].method, 'GET');
+});
+test('Bird validation errors retain safe diagnostics and never resend a rejected recipient', async () => {
+  for (const [code, meaning] of [['E04006', 'sender domain not verified'], ['E04011', 'reserved testing domain']]) {
+    const f = fixture({ providerStatus: 422, providerBody: { error: {
+      type: 'validation_error', code, name: 'ValidationError',
+      message: 'Secret bk_us1_private and recipient@example.com must not be stored',
+      request_id: 'req_test123',
+      details: [{ param: 'to[0].email', message: 'recipient@example.com is invalid' }],
+    } } });
+    await f.invoke();
+    const job = f.jobs.get(id);
+    assert.equal(job.status, 'failed'); assert.equal(job.send_attempts, 1);
+    assert.equal(job.provider_message_id, null);
+    assert.match(job.last_error, new RegExp(code));
+    assert.match(job.last_error, new RegExp(meaning));
+    assert.match(job.last_error, /fields=to\[0\]\.email/);
+    assert.match(job.last_error, /request_id=req_test123/);
+    assert.doesNotMatch(job.last_error, /bk_us1_private|recipient@example.com/);
+    f.due(); await f.invoke();
+    assert.equal(f.http.length, 1, 'a permanent 422 must not be resent');
+  }
+  assert.equal(birdErrorSummary(422, { error: { code: 'E04011', name: 'Bad;secret',
+    param: 'to[0].email;secret', request_id: 'req_invalid;secret' } }),
+  'Bird HTTP 422 (E04011); recipient uses a reserved testing domain');
+  assert.match(birdErrorSummary(422, { error: { code: 'E04006', request_id: 'invalid' } }, 'req_header123'),
+    /request_id=req_header123/);
 });
 test('key rotation, pre-send cancellation and malformed provider success never create a fresh send', async () => {
   const cancelled = fixture({ cancelBeforeSend: true }); await cancelled.invoke(); assert.equal(cancelled.http.length, 0);

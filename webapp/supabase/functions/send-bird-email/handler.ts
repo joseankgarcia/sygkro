@@ -67,6 +67,26 @@ export function deliveryOutcome(data: any, expectedRecipients: number): 'accepte
   return 'accepted';
 }
 
+// Persist only allowlisted Bird diagnostics. Provider messages can echo addresses
+// or request values, so never store the raw response or its free-form message.
+export function birdErrorSummary(status: number, body: unknown, headerRequestId: string | null = null) {
+  const root = body && typeof body === 'object' && !Array.isArray(body) ? body as Record<string, unknown> : {};
+  const error = root.error && typeof root.error === 'object' && !Array.isArray(root.error)
+    ? root.error as Record<string, unknown> : root;
+  const code = typeof error.code === 'string' && /^E\d{5}$/.test(error.code) ? error.code : null;
+  const type = typeof error.type === 'string' && /^[a-z][a-z_]{0,63}$/.test(error.type) ? error.type : null;
+  const name = typeof error.name === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(error.name) ? error.name : null;
+  const requestId = [error.request_id, headerRequestId].find(
+    value => typeof value === 'string' && /^req_[A-Za-z0-9_-]{1,80}$/.test(value)) as string | undefined;
+  const params = [error.param, ...(Array.isArray(error.details) ? error.details.slice(0, 5).map(detail => detail?.param) : [])]
+    .filter((param): param is string => typeof param === 'string' && /^[A-Za-z][A-Za-z0-9_.\[\]-]{0,79}$/.test(param));
+  const known = code === 'E04006' ? 'sender domain not verified in this Bird workspace'
+    : code === 'E04011' ? 'recipient uses a reserved testing domain' : null;
+  return [`Bird HTTP ${status}${code ? ` (${code})` : ''}`, type, name, known,
+    params.length ? `fields=${[...new Set(params)].join(',')}` : null,
+    requestId ? `request_id=${requestId}` : null].filter(Boolean).join('; ').slice(0, 1000);
+}
+
 export function createBirdEmailHandler(deps: Dependencies) {
   const fetcher = deps.fetch ?? fetch;
   return async (req: Request): Promise<Response> => {
@@ -165,10 +185,11 @@ export function createBirdEmailHandler(deps: Dependencies) {
         let provider: any;
         try { provider = await response.json(); } catch { provider = null; }
         if (!response.ok) {
-          const code = provider?.code ?? provider?.error?.code;
+          const code = provider?.error?.code ?? provider?.code;
           const transient = response.status === 429 || response.status >= 500 ||
             (response.status === 409 && code !== 'E01005') || (polling && response.status === 404);
-          await finish(transient ? 'retry' : polling ? 'needs_review' : 'failed', null, `Bird HTTP ${response.status}${typeof code === 'string' ? ` (${code.slice(0, 80)})` : ''}`);
+          await finish(transient ? 'retry' : polling ? 'needs_review' : 'failed', null,
+            birdErrorSummary(response.status, provider, response.headers.get('X-Request-Id')));
           continue;
         }
         if (!provider || typeof provider.id !== 'string' || !provider.id ||
