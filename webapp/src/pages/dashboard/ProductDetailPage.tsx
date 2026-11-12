@@ -589,7 +589,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 </div>
                 <input
                   type="number"
-                  min={stockMovementType === 'adjustment' ? 0 : 0.001}
+                  min={stockMovementType === 'adjustment' ? 0 : 0.5}
                   step="0.5"
                   value={stockQty}
                   onChange={(e) => setStockQty(Number(e.target.value))}
