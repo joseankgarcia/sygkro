@@ -1,0 +1,5 @@
+{% if dashboard_url != blank %}
+  <p><a href="{{ dashboard_url | escape }}">Open Sygkro dashboard</a></p>
+{% else %}
+  <p>Open Sygkro manually to review inventory shortages.</p>
+{% endif %}

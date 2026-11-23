@@ -1,5 +1,10 @@
 # Automated shortage notifications — task 2.3
 
+> The combined Bird template update is documented in [Bird template audit and rollout](bird-template-audit.md).
+> It supersedes the per-product sending/configuration instructions below: pending
+> products are now grouped per recipient, using a new batch-link migration and
+> `BIRD_TEMPLATE_SLUG`, `BIRD_API_URL`, and `SHORTAGE_DASHBOARD_URL` configuration.
+
 ## Implementation and activation status
 
 Implemented locally: committed-stock shortage detection, durable email queue,

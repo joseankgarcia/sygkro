@@ -6,7 +6,8 @@ const source = await readFile(new URL('../supabase/functions/send-bird-email/han
 const compiled = await transform(source, { loader: 'ts', format: 'cjs' });
 const module = { exports: {} };
 new Function('module', 'exports', compiled.code)(module, module.exports);
-const { createBirdEmailHandler, birdHost, emailConfiguration, notificationBody, deliveryOutcome, birdErrorSummary } = module.exports;
+const { createBirdEmailHandler, birdHost, emailConfiguration, notificationBody, inventoryVariables, deliveryOutcome, birdErrorSummary } = module.exports;
+const templateConfig = { templateSlug: 'inventory-shortage-alert', dashboardUrl: 'https://inventory.example.com/' };
 const workerToken = 'worker-secret-for-local-tests-0123456789';
 const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const testId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -95,7 +96,7 @@ function fixture(options = {}) {
     return Response.json({ id: [...accepted.keys()].indexOf(key) === 0 ? 'em_test' : 'em_test_' + [...accepted.keys()].indexOf(key), status: 'accepted', accepted_count: 1, delivered_count: 0 }, { status: 202 });
   }
   const deps = { createClient: () => db, url: 'https://example.supabase.co', serviceKey: 'server-only', apiKey: 'bk_us1_fake',
-    fromEmail: 'alerts@example.com', workerToken, fetch: fakeFetch };
+    fromEmail: 'alerts@example.com', ...templateConfig, workerToken, fetch: fakeFetch };
   const invoke = (body = { action: 'process' }, token = workerToken, overrides = {}) => createBirdEmailHandler({ ...deps, ...overrides })(
     new Request('https://example.supabase.co/functions/v1/send-bird-email', { method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {}, body: JSON.stringify(body) }));
   return { invoke, jobs, calls, http, accepted, deps, setRecipients(value) { recipients = value; }, authCalls: () => authCalls,
@@ -120,8 +121,8 @@ test('dedicated worker credentials only process, never send arbitrary content or
   assert.equal(f.calls.length, 0); assert.equal(f.http.length, 0);
   assert.equal((await f.invoke()).status, 200); assert.equal(f.authCalls(), 0);
 });
-test('missing sender or unsupported Bird key disables sending before claiming work', async () => {
-  for (const overrides of [{ fromEmail: '' }, { apiKey: 'invalid' }]) {
+test('unsupported Bird key disables sending before claiming work', async () => {
+  for (const overrides of [{ apiKey: 'invalid' }]) {
     const f = fixture(); assert.equal((await f.invoke({ action: 'process' }, workerToken, overrides)).status, 503);
     assert.equal(f.calls.length, 0); assert.equal(f.http.length, 0);
   }
@@ -133,7 +134,10 @@ test('shortage processing sends the persisted payload and records acceptance, no
   assert.equal(f.http[0].headers['Idempotency-Key'], `sygkro-shortage/${id}`);
   const body = JSON.parse(f.http[0].body);
   assert.equal(body.from.email, 'alerts@example.com'); assert.deepEqual(body.to, ['recipient@example.com']);
-  assert.match(body.text, /2.5 CASE/); assert.equal(body.reference, `sygkro-shortage/${id}`);
+  assert.equal(body.template.parameters.low_stock_items[0].quantity, 2.5);
+  assert.equal(body.template.slug, 'inventory-shortage-alert');
+  assert.equal(body.subject, undefined); assert.equal(body.html, undefined); assert.equal(body.text, undefined);
+  assert.equal(body.reference, `sygkro-shortage/${id}`);
   assert.ok(f.calls.findIndex(c => c.name === 'prepare_shortage_notification') < f.calls.findIndex(c => c.name === 'finish_shortage_notification'));
 });
 test('repeated and concurrent invocations do not resend a claimed or accepted job', async () => {
@@ -271,14 +275,14 @@ test('configuration errors and missing database migration never fall back to a d
   const f = fixture({ rpcFailure: 'reconcile_shortages' });
   assert.equal((await f.invoke()).status, 503); assert.equal(f.http.length, 0);
 });
-test('HTML is escaped, headers are safe, each message has one DB recipient, and delivery is tracked correctly', () => {
-  const config = emailConfiguration({ apiKey: 'bk_eu1_test', fromEmail: 'alerts@example.com' });
+test('template data stays structured, each message has one DB recipient, and delivery is tracked correctly', () => {
+  const config = emailConfiguration({ apiKey: 'bk_eu1_test', fromEmail: 'alerts@example.com', ...templateConfig });
   assert.equal(config.to, undefined); assert.equal(config.host, 'https://eu1.platform.bird.com');
   const job = newJob(); job.snapshot.product_name = '<script>bad</script>\r\nInjected';
   const body = JSON.parse(notificationBody(job, config));
   assert.deepEqual(body.to, ['recipient@example.com']);
-  assert.ok(body.html.includes('&lt;script&gt;')); assert.ok(!body.html.includes('<script>'));
-  assert.ok(!body.subject.includes('\r')); assert.ok(!body.subject.includes('\n'));
+  assert.equal(body.template.parameters.low_stock_items[0].name, job.snapshot.product_name);
+  assert.equal(body.html, undefined); // Escaping belongs to the published Liquid template.
   assert.equal(deliveryOutcome({ status: 'accepted', delivered_count: 0 }, 1), 'accepted');
   assert.equal(deliveryOutcome({ delivered_count: 1 }, 2), 'accepted');
   assert.equal(deliveryOutcome({ delivered_count: 1, bounced_count: 1 }, 2), 'failed');
@@ -290,4 +294,85 @@ test('preflight and unsupported methods do not access database or Bird', async (
   assert.equal((await handler(new Request('https://example.com', { method: 'OPTIONS' }))).status, 200);
   assert.equal((await handler(new Request('https://example.com'))).status, 405);
   assert.equal(f.calls.length, 0); assert.equal(f.http.length, 0);
+});
+
+test('combined arrays classify zero, negative, low and threshold stock without duplicate positions', () => {
+  const item = (inventory_level_id, quantity, reorder_level = 5) => ({ inventory_level_id, name: 'Cups', quantity, reorder_level });
+  const v = inventoryVariables([item('a', 0), item('b', -1), item('c', 2.5), item('d', 5), item('c', 2.5), item('e', 6)]);
+  assert.equal(v.out_of_stock_count, 2); assert.equal(v.low_stock_count, 2); assert.equal(v.total_shortages, 4);
+  assert.equal(v.low_stock_items[0].quantity, 2.5);
+  assert.equal(inventoryVariables([item('a', 0)]).low_stock_count, 0);
+  assert.equal(inventoryVariables([item('a', 1)]).out_of_stock_count, 0);
+  assert.equal(inventoryVariables([]).total_shortages, 0);
+  for (const invalid of [undefined, null, '5', NaN, Infinity]) {
+    assert.throws(() => inventoryVariables([item('bad', invalid)]), /Invalid inventory/);
+    assert.throws(() => inventoryVariables([{ ...item('bad', 1), reorder_level: invalid }]), /Invalid inventory/);
+  }
+});
+
+test('combined template preserves arrays, manager, dashboard and all counts', async () => {
+  const f = fixture();
+  f.jobs.get(id).snapshot = { manager_name: 'Alex', items: [
+    { inventory_level_id: 'a', name: 'Cups (MAIN, CASE)', quantity: 0, reorder_level: 5 },
+    { inventory_level_id: 'b', name: 'Plates (MAIN, EACH)', quantity: 2, reorder_level: 10 },
+  ] };
+  await f.invoke();
+  const p = JSON.parse(f.http[0].body).template.parameters;
+  assert.equal(p.manager_name, 'Alex'); assert.equal(p.dashboard_url, templateConfig.dashboardUrl);
+  assert.equal(p.total_shortages, 2); assert.equal(p.low_stock_count, 1); assert.equal(p.out_of_stock_count, 1);
+  assert.deepEqual(p.out_of_stock_items, [{ name: 'Cups (MAIN, CASE)', quantity: 0, reorder_level: 5 }]);
+  assert.equal(f.http.length, 1);
+});
+
+test('empty queue sends nothing; invalid or empty shortage snapshot records review without sending', async () => {
+  const empty = fixture({ empty: true }); await empty.invoke(); assert.equal(empty.http.length, 0);
+  for (const items of [[], [{ name: 'Cups', quantity: 'invalid', reorder_level: 5 }], [{ name: 'Cups', quantity: 1 }]]) {
+    const f = fixture(); f.jobs.get(id).snapshot = { items }; await f.invoke();
+    assert.equal(f.http.length, 0); assert.equal(f.jobs.get(id).status, 'needs_review');
+    assert.ok(f.jobs.get(id).last_error);
+  }
+});
+
+test('new shortage configuration errors are recorded without HTTP', async () => {
+  for (const overrides of [{ fromEmail: '' }, { templateSlug: '' }, { dashboardUrl: 'http://localhost:3000' },
+    { dashboardUrl: 'not-a-url' }, { dashboardUrl: 'https://user:password@inventory.example.com' }, { apiUrl: 'https://attacker.example.com' },
+    { apiUrl: 'https://eu1.platform.bird.com/v1/email/messages' }]) {
+    const f = fixture(); const response = await f.invoke({ action: 'process' }, workerToken, overrides);
+    assert.equal(response.status, 200);
+    assert.equal(f.jobs.get(id).status, 'needs_review'); assert.ok(f.jobs.get(id).last_error);
+    assert.equal(f.http.length, 0);
+  }
+});
+
+test('inline tests ignore template settings and polling ignores all send configuration', async () => {
+  const f = fixture({ empty: true });
+  await f.invoke({ action: 'test', test_id: testId }, 'admin-session', { templateSlug: '', dashboardUrl: 'invalid' });
+  assert.equal(f.http.length, 1);
+  const job = [...f.jobs.values()][0]; job.due = true;
+  await f.invoke({ action: 'process' }, workerToken, { fromEmail: '', templateSlug: '', dashboardUrl: 'invalid', apiUrl: 'invalid' });
+  assert.equal(f.http[1].method, 'GET'); assert.equal(job.status, 'delivered');
+});
+
+test('frozen retries preserve bytes despite removed send configuration', async () => {
+  const f = fixture({ loseResponse: true }); await f.invoke(); f.due();
+  await f.invoke({ action: 'process' }, workerToken, { fromEmail: '', templateSlug: '', dashboardUrl: 'invalid', apiUrl: 'invalid' });
+  assert.equal(f.http.length, 2); assert.equal(f.http[0].body, f.http[1].body);
+  assert.equal(f.jobs.get(id).status, 'accepted');
+});
+
+test('missing dashboard URL permits shortage sends, inline tests and delivery polling', async () => {
+  for (const dashboardUrl of [undefined, '', '   ']) {
+    const f = fixture();
+    assert.equal((await f.invoke({ action: 'process' }, workerToken, { dashboardUrl })).status, 200);
+    assert.equal(JSON.parse(f.http[0].body).template.parameters.dashboard_url, '');
+    assert.equal(f.jobs.get(id).status, 'accepted');
+    f.jobs.get(id).due = true;
+    await f.invoke({ action: 'process' }, workerToken, { dashboardUrl });
+    assert.equal(f.http[1].method, 'GET');
+    assert.equal(f.jobs.get(id).status, 'delivered');
+    const t = fixture({ empty: true });
+    assert.equal((await t.invoke({ action: 'test', test_id: testId }, 'admin-session', { dashboardUrl })).status, 200);
+    assert.equal(t.http.length, 1);
+    assert.equal(JSON.parse(t.http[0].body).subject, 'Sygkro Email Integration Test');
+  }
 });
