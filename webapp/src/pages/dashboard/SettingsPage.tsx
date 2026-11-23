@@ -64,49 +64,51 @@ npx cap open android`;
     <div className="space-y-6 text-xs">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-2 border-b border-border">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-primary tracking-tight flex items-center gap-2">
+          <h1 className="app-page-title flex items-center gap-2">
             <Settings className="w-6 h-6 text-accent" />
             System & Deployment Settings
           </h1>
-          <p className="text-muted mt-0.5">
+          <p className="app-page-description">
             Organization identity, Supabase PostgreSQL configuration, Android APK build guide & PWA settings
           </p>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* Organization Identity */}
-        <div className="p-5 rounded-xl bg-card border border-border space-y-4">
+        <div className="app-panel min-w-0 space-y-4 p-4 sm:p-5">
           <div className="flex items-center gap-2 border-b border-border pb-3">
             <Building2 className="w-4 h-4 text-accent" />
-            <h2 className="text-sm font-semibold text-primary">Organization Profile</h2>
+            <h2 className="app-section-title">Organization Profile</h2>
           </div>
 
           <form onSubmit={handleSaveOrg} className="space-y-3">
             <div>
-              <label className="block font-medium text-secondary mb-1">Company / Facility Name</label>
+              <label htmlFor="settings-organization-name" className="block font-medium text-secondary mb-1">Company / Facility Name</label>
               <input
                 type="text"
+                id="settings-organization-name"
                 value={orgName}
                 onChange={(e) => setOrgName(e.target.value)}
-                className="w-full rounded-lg bg-control-inset border border-border px-3 py-2 text-on-control"
+                className="app-field w-full text-on-control"
                 required
               />
             </div>
 
             <div>
-              <label className="block font-medium text-secondary mb-1">Workspace Identifier (Slug)</label>
+              <label htmlFor="settings-organization-slug" className="block font-medium text-secondary mb-1">Workspace Identifier (Slug)</label>
               <input
                 type="text"
+                id="settings-organization-slug"
                 value={orgSlug}
                 onChange={(e) => setOrgSlug(e.target.value.toLowerCase().replace(/\s+/g, '-'))}
-                className="w-full rounded-lg bg-control-inset border border-border px-3 py-2 text-accent-muted font-mono"
+                className="app-field w-full text-accent-muted font-mono"
                 required
               />
             </div>
 
             {saveSuccess && (
-              <div className="p-2.5 bg-success-surface/40 border border-success-border-muted text-success-muted rounded-lg flex items-center gap-2">
+              <div role="status" className="p-2.5 bg-success-surface/40 border border-success-border-muted text-success-muted rounded-lg flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-success" />
                 <span>Organization settings updated successfully.</span>
               </div>
@@ -115,7 +117,7 @@ npx cap open android`;
             {currentUser.role === 'admin' && (
               <button
                 type="submit"
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-accent-action hover:bg-accent-action-hover font-semibold text-on-accent transition cursor-pointer"
+                className="app-button-primary"
               >
                 <Save className="w-4 h-4" />
                 <span>Save Organization</span>
@@ -125,11 +127,11 @@ npx cap open android`;
         </div>
 
         {/* Supabase PostgreSQL Status */}
-        <div className="p-5 rounded-xl bg-card border border-border space-y-4">
-          <div className="flex items-center justify-between border-b border-border pb-3">
+        <div className="app-panel min-w-0 space-y-4 p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
             <div className="flex items-center gap-2">
               <Database className="w-4 h-4 text-success" />
-              <h2 className="text-sm font-semibold text-primary">Supabase PostgreSQL Architecture</h2>
+              <h2 className="app-section-title">Supabase PostgreSQL Architecture</h2>
             </div>
             <span
               className={`px-2 py-0.5 rounded text-[10px] font-mono font-semibold ${
@@ -146,7 +148,7 @@ npx cap open android`;
             <p>
               Sygkro comes with a production schema migration located in:
             </p>
-            <code className="block p-2 rounded bg-panel-inset text-accent-muted font-mono text-[11px] border border-border">
+            <code className="block wrap-anywhere p-2 rounded bg-panel-inset text-accent-muted font-mono text-[11px] border border-border">
               /supabase/migrations/20260923000000_initial_schema.sql
             </code>
             <p className="text-[11px] text-muted">
@@ -163,11 +165,11 @@ npx cap open android`;
         </div>
 
         {/* Mobile APK & Capacitor Distribution Guide */}
-        <div className="p-5 rounded-xl bg-card border border-border space-y-4 lg:col-span-2">
+        <div className="app-panel min-w-0 space-y-4 p-4 sm:p-5 lg:col-span-2">
           <div className="flex items-center justify-between border-b border-border pb-3">
             <div className="flex items-center gap-2">
               <Smartphone className="w-4 h-4 text-accent" />
-              <h2 className="text-sm font-semibold text-primary">
+              <h2 className="app-section-title">
                 Android APK Distribution (Capacitor & PWA)
               </h2>
             </div>
@@ -207,7 +209,7 @@ npx cap open android`;
           <div className="p-5 rounded-xl bg-danger-surface/20 border border-danger-border-subtle/40 space-y-3 lg:col-span-2">
             <div className="flex items-center gap-2">
               <RotateCcw className="w-4 h-4 text-danger" />
-              <h2 className="text-sm font-semibold text-primary">Reset Demo Inventory Dataset</h2>
+              <h2 className="app-section-title">Reset Demo Inventory Dataset</h2>
             </div>
             <p className="text-muted">
               Reset all inventory products, ledger transactions, warehouse facilities, and categories back to the initial factory seed dataset. Use this to restart demonstrations or test imports.

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { WorkspaceDialog } from '@/components/layout/WorkspaceDialog';
 import {
   ArrowLeft,
   Package,
@@ -26,6 +27,27 @@ import { MovementType } from '@/types/inventory';
 interface ProductDetailPageProps {
   productId: string;
   onNavigate: (route: string) => void;
+}
+
+interface AdjustmentDialogProps {
+  children: React.ReactNode;
+  title: string;
+  titleId: string;
+  onClose: () => void;
+}
+
+function AdjustmentDialog({ children, title, titleId, onClose }: AdjustmentDialogProps) {
+  return (
+    <WorkspaceDialog titleId={titleId} onClose={onClose} className="max-w-md p-4 sm:p-5">
+      <div className="flex items-center justify-between gap-3 border-b border-border pb-3">
+        <h2 id={titleId} className="app-section-title">{title}</h2>
+        <button type="button" onClick={onClose} aria-label="Close dialog" className="app-button-secondary px-2">
+          <X aria-hidden="true" className="h-4 w-4" />
+        </button>
+      </div>
+      {children}
+    </WorkspaceDialog>
+  );
 }
 
 export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
@@ -172,7 +194,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           {(hasPermission('products.write') || hasPermission('inventory.receive') || hasPermission('inventory.issue') || hasPermission('inventory.count') || hasPermission('inventory.transfer')) && (
             <>
               <button
-                onClick={() => {
+                onClick={(event) => {
+                  event.currentTarget.focus();
                   setStockMovementType('stock_in');
                   setStockQty(product.reorder_quantity || 10);
                   setStockModalOpen(true);
@@ -182,7 +205,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 Stock In / Restock
               </button>
               <button
-                onClick={() => {
+                onClick={(event) => {
+                  event.currentTarget.focus();
                   setStockMovementType('stock_out');
                   setStockQty(1);
                   setStockModalOpen(true);
@@ -192,7 +216,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 Stock Out / Issue
               </button>
               <button
-                onClick={() => {
+                onClick={(event) => {
+                  event.currentTarget.focus();
                   setTransferQty(1);
                   setTransferDestLoc(locations.find((l) => l.id !== product.location_id)?.id || '');
                   setTransferModalOpen(true);
@@ -256,7 +281,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 )}
               </div>
 
-              <h1 className="text-xl sm:text-2xl font-bold text-primary mt-1.5">{product.name}</h1>
+              <h1 className="app-page-title mt-1.5">{product.name}</h1>
               {product.description && (
                 <p className="text-xs sm:text-sm text-secondary mt-1 max-w-2xl">{product.description}</p>
               )}
@@ -313,6 +338,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       <div className="flex border-b border-border text-xs font-medium space-x-4">
         <button
           onClick={() => setActiveTab('overview')}
+          aria-pressed={activeTab === 'overview'}
           className={`pb-3 border-b-2 transition cursor-pointer ${
             activeTab === 'overview'
               ? 'border-accent-border-bright text-accent-muted font-semibold'
@@ -323,6 +349,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         </button>
         <button
           onClick={() => setActiveTab('movements')}
+          aria-pressed={activeTab === 'movements'}
           className={`pb-3 border-b-2 transition cursor-pointer ${
             activeTab === 'movements'
               ? 'border-accent-border-bright text-accent-muted font-semibold'
@@ -333,6 +360,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         </button>
         <button
           onClick={() => setActiveTab('supplier')}
+          aria-pressed={activeTab === 'supplier'}
           className={`pb-3 border-b-2 transition cursor-pointer ${
             activeTab === 'supplier'
               ? 'border-accent-border-bright text-accent-muted font-semibold'
@@ -343,6 +371,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         </button>
         <button
           onClick={() => setActiveTab('audit')}
+          aria-pressed={activeTab === 'audit'}
           className={`pb-3 border-b-2 transition cursor-pointer ${
             activeTab === 'audit'
               ? 'border-accent-border-bright text-accent-muted font-semibold'
@@ -357,7 +386,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       {activeTab === 'overview' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs">
           {/* Financial Breakdown */}
-          <div className="p-5 rounded-xl bg-card border border-border space-y-4">
+          <div className="p-5 app-panel space-y-4">
             <h3 className="text-sm font-semibold text-primary flex items-center gap-2">
               <DollarSign className="w-4 h-4 text-success" />
               Financial & Valuation Metrics
@@ -397,7 +426,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           </div>
 
           {/* Reorder Strategy */}
-          <div className="p-5 rounded-xl bg-card border border-border space-y-4">
+          <div className="p-5 app-panel space-y-4">
             <h3 className="text-sm font-semibold text-primary flex items-center gap-2">
               <TrendingUp className="w-4 h-4 text-accent" />
               Reorder Logistics Strategy
@@ -436,60 +465,63 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
       {/* Tab 2: Inventory Movements Ledger */}
       {activeTab === 'movements' && (
-        <div className="rounded-xl bg-card border border-border overflow-hidden text-xs">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-border bg-panel-inset/70 text-muted font-medium">
-                <th className="p-3">Type</th>
-                <th className="p-3">Qty Change</th>
-                <th className="p-3">Balance</th>
-                <th className="p-3">Reason / Description</th>
-                <th className="p-3">Reference</th>
-                <th className="p-3">Recorded By</th>
-                <th className="p-3 text-right">Timestamp</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/60">
-              {productMovements.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="p-6 text-center text-muted-subtle">
-                    No movements recorded yet for this product.
-                  </td>
+        <div className="app-panel overflow-hidden text-xs">
+          <div className="app-scroll-region overflow-x-auto" role="region" aria-label="Product stock movements table" tabIndex={0}>
+            <table className="app-table min-w-max w-full">
+              <thead>
+                <tr className="border-b border-border bg-panel-inset/70 text-muted font-medium">
+                  <th className="p-3">Type</th>
+                  <th className="p-3">Qty Change</th>
+                  <th className="p-3">Balance</th>
+                  <th className="p-3">Reason / Description</th>
+                  <th className="p-3">Reference</th>
+                  <th className="p-3">Recorded By</th>
+                  <th className="p-3 text-right">Timestamp</th>
                 </tr>
-              ) : (
-                productMovements.map((m) => {
-                  const isPositive = m.quantity_delta != null ? m.quantity_delta >= 0 : m.quantity_after >= m.quantity_before;
-                  return (
-                    <tr key={m.id} className="hover:bg-card-hover/40 transition">
-                      <td className="p-3 capitalize font-medium text-secondary-strong">
-                        {m.movement_type.replace('_', ' ')}
-                      </td>
-                      <td className="p-3 font-mono font-bold">
-                        <span className={isPositive ? 'text-success' : 'text-warning'}>
-                          {isPositive ? `+${m.quantity}` : `-${m.quantity}`}
-                        </span>
-                      </td>
-                      <td className="p-3 font-mono text-muted">
-                        {m.quantity_before} → <strong className="text-primary">{m.quantity_after}</strong>
-                      </td>
-                      <td className="p-3 text-secondary max-w-xs truncate">{m.reason}</td>
-                      <td className="p-3 font-mono text-muted">{m.reference || '—'}</td>
-                      <td className="p-3 text-secondary">{m.performer_name || 'System'}</td>
-                      <td className="p-3 text-right text-muted font-mono">
-                        {new Date(m.created_at).toLocaleDateString()} {new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {productMovements.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="p-6 text-center text-muted-subtle">
+                      No movements recorded yet for this product.
+                    </td>
+                  </tr>
+                ) : (
+                  productMovements.map((m) => {
+                    const isPositive = m.quantity_delta != null ? m.quantity_delta >= 0 : m.quantity_after >= m.quantity_before;
+                    return (
+                      <tr key={m.id} className="hover:bg-card-hover/40 transition">
+                        <td className="p-3 capitalize font-medium text-secondary-strong">
+                          {m.movement_type.replace('_', ' ')}
+                        </td>
+                        <td className="p-3 font-mono font-bold">
+                          <span className={isPositive ? 'text-success' : 'text-warning'}>
+                            {isPositive ? `+${m.quantity}` : `-${m.quantity}`}
+                          </span>
+                        </td>
+                        <td className="p-3 font-mono text-muted">
+                          {m.quantity_before} → <strong className="text-primary">{m.quantity_after}</strong>
+                        </td>
+                        <td className="p-3 text-secondary max-w-xs truncate">{m.reason}</td>
+                        <td className="p-3 font-mono text-muted">{m.reference || '—'}</td>
+                        <td className="p-3 text-secondary">{m.performer_name || 'System'}</td>
+                        <td className="p-3 text-right text-muted font-mono">
+                          {new Date(m.created_at).toLocaleDateString()} {new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+
+            </table>
+          </div>
         </div>
       )}
 
       {/* Tab 3: Supplier Details */}
       {activeTab === 'supplier' && (
-        <div className="p-5 rounded-xl bg-card border border-border space-y-4 text-xs">
+        <div className="p-5 app-panel space-y-4 text-xs">
           {supplier ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="space-y-3">
@@ -519,212 +551,203 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
       {/* Tab 4: Audit Logs */}
       {activeTab === 'audit' && (
-        <div className="rounded-xl bg-card border border-border overflow-hidden text-xs">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-border bg-panel-inset/70 text-muted font-medium">
-                <th className="p-3">Action</th>
-                <th className="p-3">User</th>
-                <th className="p-3">IP Address</th>
-                <th className="p-3 text-right">Timestamp</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/60">
-              {productAudits.length === 0 ? (
-                <tr>
-                  <td colSpan={4} className="p-6 text-center text-muted-subtle">
-                    No administrative audit events recorded for this SKU.
-                  </td>
+        <div className="app-panel overflow-hidden text-xs">
+          <div className="app-scroll-region overflow-x-auto" role="region" aria-label="Product audit history table" tabIndex={0}>
+            <table className="app-table min-w-max w-full">
+              <thead>
+                <tr className="border-b border-border bg-panel-inset/70 text-muted font-medium">
+                  <th className="p-3">Action</th>
+                  <th className="p-3">User</th>
+                  <th className="p-3">IP Address</th>
+                  <th className="p-3 text-right">Timestamp</th>
                 </tr>
-              ) : (
-                productAudits.map((a) => (
-                  <tr key={a.id} className="hover:bg-card-hover/40">
-                    <td className="p-3 font-mono text-accent-muted font-semibold">{a.action}</td>
-                    <td className="p-3 text-secondary">{a.user_name} ({a.user_role})</td>
-                    <td className="p-3 font-mono text-muted-subtle">{a.ip_address}</td>
-                    <td className="p-3 text-right font-mono text-muted">
-                      {new Date(a.created_at).toLocaleString()}
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {productAudits.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="p-6 text-center text-muted-subtle">
+                      No administrative audit events recorded for this SKU.
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                ) : (
+                  productAudits.map((a) => (
+                    <tr key={a.id} className="hover:bg-card-hover/40">
+                      <td className="p-3 font-mono text-accent-muted font-semibold">{a.action}</td>
+                      <td className="p-3 text-secondary">{a.user_name} ({a.user_role})</td>
+                      <td className="p-3 font-mono text-muted-subtle">{a.ip_address}</td>
+                      <td className="p-3 text-right font-mono text-muted">
+                        {new Date(a.created_at).toLocaleString()}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+
+            </table>
+          </div>
         </div>
       )}
 
       {/* Stock In / Out / Adjust Modal */}
       {stockModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay/75 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md rounded-2xl bg-card border border-border p-5 shadow-2xl text-secondary-strong">
-            <div className="flex items-center justify-between border-b border-border pb-3">
-              <h3 className="text-base font-semibold text-primary">Record Stock Change</h3>
-              <button onClick={() => setStockModalOpen(false)} className="text-muted hover:text-primary p-1">
-                <X className="w-4 h-4" />
-              </button>
+        <AdjustmentDialog title="Record Stock Change" titleId="product-stock-dialog-title" onClose={() => setStockModalOpen(false)}>
+          <form onSubmit={handleStockSubmit} className="mt-4 space-y-4 text-xs">
+            <div>
+              <label htmlFor="product-movement-type" className="block font-medium text-secondary mb-1">Movement Type</label>
+              <select
+                id="product-movement-type"
+                value={stockMovementType}
+                onChange={(e) => setStockMovementType(e.target.value as MovementType)}
+                className="app-field w-full text-on-control"
+              >
+                <option value="stock_in">Stock In (Receive Delivery / Restock)</option>
+                <option value="stock_out">Stock Out (Issue / Dispatch)</option>
+                <option value="adjustment">Physical Count Adjustment (Set Exact Balance)</option>
+                <option value="return">Department / RMA Return</option>
+                <option value="damaged">Scrap Damaged Item</option>
+              </select>
             </div>
 
-            <form onSubmit={handleStockSubmit} className="mt-4 space-y-4 text-xs">
-              <div>
-                <label className="block font-medium text-secondary mb-1">Movement Type</label>
-                <select
-                  value={stockMovementType}
-                  onChange={(e) => setStockMovementType(e.target.value as MovementType)}
-                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control"
-                >
-                  <option value="stock_in">Stock In (Receive Delivery / Restock)</option>
-                  <option value="stock_out">Stock Out (Issue / Dispatch)</option>
-                  <option value="adjustment">Physical Count Adjustment (Set Exact Balance)</option>
-                  <option value="return">Department / RMA Return</option>
-                  <option value="damaged">Scrap Damaged Item</option>
-                </select>
+            <div>
+              <div className="flex justify-between items-center mb-1">
+                <label htmlFor="product-stock-quantity" className="font-medium text-secondary">
+                  {stockMovementType === 'adjustment' ? 'Exact New Total Count' : 'Quantity Units'}
+                </label>
+                <span className="text-muted">Current: {product.quantity} {product.unit}</span>
               </div>
+              <input
+                type="number"
+                min={stockMovementType === 'adjustment' ? 0 : 0.5}
+                step="0.5"
+                id="product-stock-quantity"
+                value={stockQty}
+                onChange={(e) => setStockQty(Number(e.target.value))}
+                className="app-field w-full text-sm text-on-control font-mono"
+                required
+              />
+            </div>
 
-              <div>
-                <div className="flex justify-between items-center mb-1">
-                  <label className="font-medium text-secondary">
-                    {stockMovementType === 'adjustment' ? 'Exact New Total Count' : 'Quantity Units'}
-                  </label>
-                  <span className="text-muted">Current: {product.quantity} {product.unit}</span>
-                </div>
-                <input
-                  type="number"
-                  min={stockMovementType === 'adjustment' ? 0 : 0.5}
-                  step="0.5"
-                  value={stockQty}
-                  onChange={(e) => setStockQty(Number(e.target.value))}
-                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-sm text-on-control font-mono"
-                  required
-                />
+            <div>
+              <label htmlFor="product-stock-reason" className="block font-medium text-secondary mb-1">Reason / Description</label>
+              <input
+                type="text"
+                placeholder="e.g. PO delivery, project deployment, cycle count"
+                id="product-stock-reason"
+                value={stockReason}
+                onChange={(e) => setStockReason(e.target.value)}
+                className="app-field w-full text-on-control"
+                required
+              />
+            </div>
+
+            <div>
+              <label htmlFor="product-stock-reference" className="block font-medium text-secondary mb-1">Reference (PO/Ticket #)</label>
+              <input
+                type="text"
+                placeholder="e.g. PO-9912 or REQ-241"
+                id="product-stock-reference"
+                value={stockRef}
+                onChange={(e) => setStockRef(e.target.value)}
+                className="app-field w-full text-on-control"
+              />
+            </div>
+
+            {stockError && (
+              <div role="alert" className="p-2.5 rounded-lg bg-danger-surface/40 border border-danger-border-subtle/60 text-danger-muted flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
+                <span>{stockError}</span>
               </div>
+            )}
 
-              <div>
-                <label className="block font-medium text-secondary mb-1">Reason / Description</label>
-                <input
-                  type="text"
-                  placeholder="e.g. PO delivery, project deployment, cycle count"
-                  value={stockReason}
-                  onChange={(e) => setStockReason(e.target.value)}
-                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block font-medium text-secondary mb-1">Reference (PO/Ticket #)</label>
-                <input
-                  type="text"
-                  placeholder="e.g. PO-9912 or REQ-241"
-                  value={stockRef}
-                  onChange={(e) => setStockRef(e.target.value)}
-                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control"
-                />
-              </div>
-
-              {stockError && (
-                <div className="p-2.5 rounded-lg bg-danger-surface/40 border border-danger-border-subtle/60 text-danger-muted flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
-                  <span>{stockError}</span>
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-border">
-                <button
-                  type="button"
-                  onClick={() => setStockModalOpen(false)}
-                  className="px-4 py-2 rounded-lg bg-control text-secondary"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSavingStock}
-                  className="px-4 py-2 rounded-lg bg-accent-action hover:bg-accent-action-hover font-semibold text-on-accent"
-                >
-                  {isSavingStock ? 'Saving...' : 'Confirm Movement'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+            <div className="flex justify-end gap-2 pt-3 border-t border-border">
+              <button
+                type="button"
+                onClick={() => setStockModalOpen(false)}
+                className="app-button-secondary"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSavingStock}
+                className="app-button-primary"
+              >
+                {isSavingStock ? 'Saving...' : 'Confirm Movement'}
+              </button>
+            </div>
+          </form>
+        </AdjustmentDialog>
       )}
 
       {/* Transfer Modal */}
       {transferModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay/75 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md rounded-2xl bg-card border border-border p-5 shadow-2xl text-secondary-strong">
-            <div className="flex items-center justify-between border-b border-border pb-3">
-              <h3 className="text-base font-semibold text-primary">Transfer Stock to Location</h3>
-              <button onClick={() => setTransferModalOpen(false)} className="text-muted hover:text-primary p-1">
-                <X className="w-4 h-4" />
-              </button>
+        <AdjustmentDialog title="Transfer Stock to Location" titleId="product-transfer-dialog-title" onClose={() => setTransferModalOpen(false)}>
+          <form onSubmit={handleTransferSubmit} className="mt-4 space-y-4 text-xs">
+            <div>
+              <p className="font-medium text-secondary mb-1">Source Location</p>
+              <div className="p-2.5 bg-panel-inset rounded-lg border border-border text-secondary font-mono">
+                {location ? `${location.code} - ${location.name}` : 'Unassigned location'}
+              </div>
             </div>
 
-            <form onSubmit={handleTransferSubmit} className="mt-4 space-y-4 text-xs">
-              <div>
-                <label className="block font-medium text-secondary mb-1">Source Location</label>
-                <div className="p-2.5 bg-panel-inset rounded-lg border border-border text-secondary font-mono">
-                  {location ? `${location.code} - ${location.name}` : 'Unassigned location'}
-                </div>
-              </div>
+            <div>
+              <label htmlFor="product-transfer-destination" className="block font-medium text-secondary mb-1">Destination Location</label>
+              <select
+                id="product-transfer-destination"
+                value={transferDestLoc}
+                onChange={(e) => setTransferDestLoc(e.target.value)}
+                className="app-field w-full text-on-control"
+                required
+              >
+                <option value="">Select Destination Warehouse...</option>
+                {locations.filter((l) => l.id !== product.location_id).map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.code} - {l.name}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-              <div>
-                <label className="block font-medium text-secondary mb-1">Destination Location</label>
-                <select
-                  value={transferDestLoc}
-                  onChange={(e) => setTransferDestLoc(e.target.value)}
-                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control"
-                  required
-                >
-                  <option value="">Select Destination Warehouse...</option>
-                  {locations.filter((l) => l.id !== product.location_id).map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {l.code} - {l.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <div>
+              <label htmlFor="product-transfer-quantity" className="block font-medium text-secondary mb-1">Quantity to Transfer</label>
+              <input
+                type="number"
+                min={0.001}
+                step="0.5"
+                max={product.quantity}
+                id="product-transfer-quantity"
+                value={transferQty}
+                onChange={(e) => setTransferQty(Number(e.target.value))}
+                className="app-field w-full text-sm text-on-control font-mono"
+                required
+              />
+            </div>
 
-              <div>
-                <label className="block font-medium text-secondary mb-1">Quantity to Transfer</label>
-                <input
-                  type="number"
-                  min={0.001}
-                  step="0.5"
-                  max={product.quantity}
-                  value={transferQty}
-                  onChange={(e) => setTransferQty(Number(e.target.value))}
-                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-sm text-on-control font-mono"
-                  required
-                />
+            {transferError && (
+              <div role="alert" className="p-2.5 rounded-lg bg-danger-surface/40 border border-danger-border-subtle/60 text-danger-muted flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
+                <span>{transferError}</span>
               </div>
+            )}
 
-              {transferError && (
-                <div className="p-2.5 rounded-lg bg-danger-surface/40 border border-danger-border-subtle/60 text-danger-muted flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
-                  <span>{transferError}</span>
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-border">
-                <button
-                  type="button"
-                  onClick={() => setTransferModalOpen(false)}
-                  className="px-4 py-2 rounded-lg bg-control text-secondary"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSavingTransfer}
-                  className="px-4 py-2 rounded-lg bg-accent-action hover:bg-accent-action-hover font-semibold text-on-accent"
-                >
-                  {isSavingTransfer ? 'Saving...' : 'Initiate Transfer Order'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+            <div className="flex justify-end gap-2 pt-3 border-t border-border">
+              <button
+                type="button"
+                onClick={() => setTransferModalOpen(false)}
+                className="app-button-secondary"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSavingTransfer}
+                className="app-button-primary"
+              >
+                {isSavingTransfer ? 'Saving...' : 'Initiate Transfer Order'}
+              </button>
+            </div>
+          </form>
+        </AdjustmentDialog>
       )}
     </div>
   );

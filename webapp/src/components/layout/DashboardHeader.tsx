@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ScanBarcode,
   ChevronDown,
@@ -11,7 +11,8 @@ import { Role } from '@/types/inventory';
 
 interface DashboardHeaderProps {
   sidebarOpen: boolean;
-  onOpenSidebar: () => void;
+  sidebarId: string;
+  onToggleSidebar: () => void;
   onOpenSearch: () => void;
   onOpenScanner: () => void;
   onNavigate: (route: string) => void;
@@ -19,7 +20,8 @@ interface DashboardHeaderProps {
 
 export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   sidebarOpen,
-  onOpenSidebar,
+  sidebarId,
+  onToggleSidebar,
   onOpenSearch,
   onOpenScanner,
   onNavigate,
@@ -28,27 +30,17 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
-  const [isUserMenuHovered, setIsUserMenuHovered] = useState(false);
-
-  useEffect(() => {
-    if (!showUserMenu || isUserMenuHovered) return;
-
-    const timeout = window.setTimeout(() => {
-      setShowUserMenu(false);
-    }, 1500);
-
-    return () => window.clearTimeout(timeout);
-  }, [showUserMenu, isUserMenuHovered]);
+  const profileButtonRef = useRef<HTMLButtonElement>(null);
 
   const getRoleBadge = (role: Role) => {
     switch (role) {
       case 'admin':
-        return 'bg-purple-500/20 text-purple-300 border-purple-500/30';
+        return 'bg-role-admin-fill/20 text-role-admin-muted border-role-admin-border/30';
       case 'manager':
-        return 'bg-blue-500/20 text-blue-300 border-blue-500/30';
+        return 'bg-role-manager-fill/20 text-role-manager-muted border-role-manager-border/30';
       case 'server':
       case 'staff':
-        return 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30';
+        return 'bg-role-staff-fill/20 text-role-staff-muted border-role-staff-border/30';
       case 'guest':
       case 'viewer':
         return 'bg-slate-500/20 text-slate-300 border-slate-500/30';
@@ -56,29 +48,31 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-30 h-16 bg-slate-900/90 backdrop-blur-md border-b border-slate-800/80">
-      <div className="h-full px-4 sm:px-6 flex items-center justify-between gap-2 sm:gap-3">
-        <div className="flex items-center min-w-0">
-          {!sidebarOpen && (
-            <SidebarHeaderControls
-              sidebarOpen={false}
-              onToggleSidebar={onOpenSidebar}
-              onOpenSearch={onOpenSearch}
-              onNavigate={onNavigate}
-            />
-          )}
-        </div>
+    <header className="sticky top-0 z-30 border-b border-border bg-sidebar">
+      <div className="flex h-14 items-center justify-between gap-1 px-2 sm:gap-3 sm:px-6">
+        <SidebarHeaderControls
+          sidebarOpen={sidebarOpen}
+          sidebarId={sidebarId}
+          onToggleSidebar={onToggleSidebar}
+          onOpenSearch={onOpenSearch}
+          onNavigate={onNavigate}
+        />
 
         {/* Right action tools */}
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-1 sm:gap-2">
           {/* Barcode Quick Scan Trigger */}
           <button
-            onClick={onOpenScanner}
+            type="button"
+            onClick={(event) => {
+              event.currentTarget.focus();
+              onOpenScanner();
+            }}
+            aria-label="Scan barcode with camera"
             title="Scan Barcode with Camera"
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-800 border border-slate-700/80 text-slate-300 hover:text-white text-xs font-medium transition cursor-pointer"
+            className="app-icon-button sm:w-auto sm:flex sm:gap-2 sm:px-2.5"
           >
-            <ScanBarcode className="w-4 h-4 text-cyan-400" />
-            <span className="hidden sm:inline">Scan Barcode</span>
+            <ScanBarcode aria-hidden="true" className="size-4" />
+            <span className="hidden text-xs font-medium sm:inline">Scan barcode</span>
           </button>
 
           {/* PWA / Android APK button */}
@@ -87,34 +81,45 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
           {/* User Profile & Role Switcher */}
           <div
             className="relative"
-            onMouseEnter={() => setIsUserMenuHovered(true)}
-            onMouseLeave={() => setIsUserMenuHovered(false)}
+            onBlur={(event) => {
+              if (!isSigningOut && !event.currentTarget.contains(event.relatedTarget)) setShowUserMenu(false);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && showUserMenu) {
+                event.stopPropagation();
+                setShowUserMenu(false);
+                profileButtonRef.current?.focus();
+              }
+            }}
           >
             <button
               aria-label="User profile"
               aria-expanded={showUserMenu}
-              onClick={() => {
+              ref={profileButtonRef}
+              type="button"
+              onClick={(event) => {
+                event.currentTarget.focus();
                 setShowUserMenu((current) => !current);
               }}
-              className="flex items-center gap-2 p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg bg-slate-800/60 hover:bg-slate-800 border border-slate-700/60 text-slate-200 transition cursor-pointer"
+              className="app-icon-button sm:flex sm:w-auto sm:gap-2 sm:px-2"
             >
-              <div className="w-6 h-6 rounded-full bg-cyan-600/30 border border-cyan-500/40 text-cyan-300 flex items-center justify-center text-xs font-semibold">
+              <div className="flex size-6 items-center justify-center rounded-full bg-accent-surface text-xs font-semibold text-accent">
                 {currentUser.first_name[0]}
               </div>
               <div className="hidden sm:block text-left">
-                <div className="text-xs font-semibold text-white leading-tight">
+                <div className="max-w-32 truncate text-xs font-semibold leading-tight text-primary">
                   {currentUser.first_name} {currentUser.last_name}
                 </div>
                 <div className="text-[10px] uppercase font-mono tracking-wider text-cyan-400">
                   {currentUser.role}
                 </div>
               </div>
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+              <ChevronDown aria-hidden="true" className="hidden size-3.5 text-muted-subtle sm:block" />
             </button>
 
             {showUserMenu && (
-              <div className="absolute right-0 mt-2 w-72 rounded-xl bg-slate-900 border border-slate-800 shadow-2xl p-3 z-50 text-slate-200">
-                <div className="p-2 bg-slate-950/60 rounded-lg border border-slate-800 mb-2">
+              <div className="app-panel absolute right-0 z-50 mt-2 w-72 max-w-[calc(100vw-1rem)] p-2 text-secondary shadow-lg">
+                <div className="p-2">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold text-white">
                       {currentUser.first_name} {currentUser.last_name}
@@ -127,16 +132,16 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                       {currentUser.role}
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-400 truncate mt-0.5">{currentUser.email}</p>
+                  <p className="text-[11px] text-muted truncate mt-0.5">{currentUser.email}</p>
                 </div>
 
-                <div className="border-t border-slate-800 mt-2 pt-2">
+                <div className="mt-1 border-t border-border pt-1">
                   {hasPermission('iam.manage') && <button
                     onClick={() => {
                       onNavigate('/dashboard/settings');
                       setShowUserMenu(false);
                     }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs text-slate-300 hover:text-white hover:bg-slate-800 transition"
+                    className="min-h-9 w-full rounded-md px-2.5 text-left text-sm text-secondary hover:bg-control hover:text-primary"
                   >
                     Organization & Supabase Settings
                   </button>}
@@ -155,15 +160,15 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                         setIsSigningOut(false);
                       }
                     }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs text-red-400 hover:bg-red-950/30 transition flex items-center gap-1.5 mt-1"
+                    className="flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 text-left text-sm text-danger hover:bg-danger-surface/40"
                   >
                     <LogOut className="w-3.5 h-3.5" />
                     {isSigningOut ? 'Signing out...' : 'Sign Out / Switch Account'}
                   </button>
                 </div>
+                {signOutError && <p role="alert" className="p-2 text-xs text-danger">{signOutError}</p>}
               </div>
             )}
-            {signOutError && <p role="alert" className="mt-2 text-xs text-red-400">{signOutError}</p>}
           </div>
         </div>
       </div>

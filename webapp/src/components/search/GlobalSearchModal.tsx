@@ -1,6 +1,6 @@
 import { positionKey } from '@/lib/supabase/inventoryPersistence';
-import React, { useState, useEffect, useMemo } from 'react';
-import { Search, Package, Layers, Truck, MapPin, ArrowRight, X, Sparkles } from 'lucide-react';
+import React, { useState, useLayoutEffect, useMemo, useRef } from 'react';
+import { Search, Package, Layers, Truck, MapPin, ArrowRight, X } from 'lucide-react';
 import { useInventoryStore } from '@/lib/store/inventoryStore';
 
 interface GlobalSearchModalProps {
@@ -16,23 +16,23 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
 }) => {
   const { products, categories, suppliers, locations } = useInventoryStore();
   const [query, setQuery] = useState('');
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    if (isOpen) {
-      setQuery('');
-    }
-  }, [isOpen]);
+  useLayoutEffect(() => {
+    if (!isOpen || !dialogRef.current) return;
 
-  // Global keydown listener for Esc
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
+    const dialog = dialogRef.current;
+    setQuery('');
+    dialog.showModal();
+    inputRef.current?.focus();
+    return () => {
+      dialog.close();
+      if (document.activeElement === document.body) {
+        dialog.parentElement?.querySelector<HTMLButtonElement>('[data-global-search-trigger]')?.focus();
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   // Grouped search calculation
   const searchResults = useMemo(() => {
@@ -86,55 +86,83 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
     searchResults.suppliers.length +
     searchResults.locations.length;
 
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 bg-black/75 backdrop-blur-xs p-4">
-      <div className="w-full max-w-2xl rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-150">
+    <dialog
+      ref={dialogRef}
+      aria-label="Global search"
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Tab') return;
+
+        const controls = event.currentTarget.querySelectorAll<HTMLElement>('input, button');
+        const first = controls[0];
+        const last = controls[controls.length - 1];
+        if (document.activeElement === (event.shiftKey ? first : last)) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+        }
+      }}
+      className="app-dialog app-panel fixed inset-x-0 bottom-auto top-14 mx-auto max-h-[calc(100dvh-4.5rem)] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto overscroll-contain shadow-xl backdrop:bg-black/65 sm:top-20 sm:max-h-[calc(100dvh-6rem)]"
+    >
+      <div className="text-primary">
         {/* Search Input Bar */}
-        <div className="flex items-center px-4 py-3.5 border-b border-slate-800 gap-3">
-          <Search className="w-5 h-5 text-slate-400 shrink-0" />
+        <div className="flex items-center px-4 py-3.5 border-b border-border gap-3">
+          <Search className="w-5 h-5 text-muted shrink-0" />
           <input
-            autoFocus
+            ref={inputRef}
+            aria-label="Search inventory"
             type="text"
             placeholder="Search products by SKU, name, barcode, supplier, or location..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className="w-full bg-transparent text-white placeholder-slate-500 text-sm sm:text-base focus:outline-hidden"
+            className="w-full bg-transparent text-white placeholder:text-muted-subtle min-w-0 text-base sm:text-sm"
           />
           {query && (
             <button
-              onClick={() => setQuery('')}
-              className="text-slate-400 hover:text-white p-1 rounded-md"
+              type="button"
+              aria-label="Clear search"
+              onClick={() => {
+                setQuery('');
+                inputRef.current?.focus();
+              }}
+              className="text-muted hover:text-primary p-1 rounded-md"
             >
               <X className="w-4 h-4" />
             </button>
           )}
-          <kbd className="hidden sm:inline-block px-2 py-0.5 text-[10px] font-mono text-slate-400 bg-slate-800 border border-slate-700 rounded">
-            ESC
-          </kbd>
+          <button
+            type="button"
+            aria-label="Close search"
+            onClick={onClose}
+            className="shrink-0 rounded border border-border-strong bg-control p-1 text-muted hover:text-primary"
+          >
+            <X aria-hidden="true" className="w-4 h-4" />
+          </button>
         </div>
 
         {/* Results Container */}
         <div className="max-h-[60vh] overflow-y-auto p-4 space-y-5">
           {searchResults.isRecent && (
-            <div className="text-[11px] font-medium text-slate-400 uppercase tracking-wider px-2">
+            <div className="text-[11px] font-medium text-muted uppercase tracking-wider px-2">
               Recent & Highlighted Items
             </div>
           )}
 
           {totalMatches === 0 && (
             <div className="text-center py-10">
-              <Package className="w-10 h-10 text-slate-600 mx-auto mb-2" />
-              <p className="text-sm font-medium text-slate-300">No matching items found</p>
-              <p className="text-xs text-slate-500 mt-1">Try searching by partial SKU, brand name, or category.</p>
+              <Package className="w-10 h-10 text-muted-subtle mx-auto mb-2" />
+              <p className="text-sm font-medium text-secondary">No matching items found</p>
+              <p className="text-xs text-muted-subtle mt-1">Try searching by partial SKU, brand name, or category.</p>
             </div>
           )}
 
           {/* Products Group */}
           {searchResults.products.length > 0 && (
             <div>
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-cyan-400 px-2 mb-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-accent px-2 mb-2">
                 <Package className="w-3.5 h-3.5" />
                 <span>Products ({searchResults.products.length})</span>
               </div>
@@ -146,18 +174,18 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                       onNavigate(`/dashboard/inventory/${positionKey(p)}`);
                       onClose();
                     }}
-                    className="w-full flex items-center justify-between p-2.5 rounded-lg hover:bg-slate-800/80 transition text-left group cursor-pointer"
+                    className="w-full flex items-center justify-between p-2.5 rounded-md hover:bg-control-hover transition text-left group cursor-pointer"
                   >
                     <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-md bg-slate-800 flex items-center justify-center font-mono text-xs font-bold text-cyan-400 group-hover:bg-cyan-950 group-hover:text-cyan-300">
+                      <div className="w-8 h-8 rounded-md bg-control flex items-center justify-center font-mono text-xs font-bold text-accent group-hover:bg-accent-surface group-hover:text-accent-muted">
                         {p.sku.slice(0, 3)}
                       </div>
                       <div>
                         <div className="flex items-center gap-2">
-                          <span className="text-xs font-mono font-medium text-cyan-300">{p.sku}</span>
-                          <span className="text-xs font-medium text-slate-100">{p.name}</span>
+                          <span className="text-xs font-mono font-medium text-accent-muted">{p.sku}</span>
+                          <span className="text-xs font-medium text-primary">{p.name}</span>
                         </div>
-                        <div className="text-[11px] text-slate-400 flex items-center gap-2 mt-0.5">
+                        <div className="text-[11px] text-muted flex items-center gap-2 mt-0.5">
                           <span>Qty: {p.quantity} {p.unit}</span>
                           <span>•</span>
                           <span>${p.cost.toFixed(2)} cost</span>
@@ -165,7 +193,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                         </div>
                       </div>
                     </div>
-                    <ArrowRight className="w-4 h-4 text-slate-500 group-hover:text-cyan-400 group-hover:translate-x-0.5 transition" />
+                    <ArrowRight className="w-4 h-4 text-muted-subtle group-hover:text-accent group-hover:translate-x-0.5 transition" />
                   </button>
                 ))}
               </div>
@@ -187,13 +215,13 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                       onNavigate(`/dashboard/categories`);
                       onClose();
                     }}
-                    className="flex items-center justify-between p-2.5 rounded-lg hover:bg-slate-800/80 transition text-left group cursor-pointer border border-transparent hover:border-slate-700"
+                    className="flex items-center justify-between p-2.5 rounded-md hover:bg-control-hover transition text-left group cursor-pointer border border-transparent hover:border-border-strong"
                   >
                     <div>
-                      <p className="text-xs font-semibold text-slate-200">{c.name}</p>
-                      <p className="text-[11px] text-slate-400 truncate max-w-[200px]">{c.description || 'Category'}</p>
+                      <p className="text-xs font-semibold text-secondary-strong">{c.name}</p>
+                      <p className="text-[11px] text-muted truncate max-w-[200px]">{c.description || 'Category'}</p>
                     </div>
-                    <ArrowRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-emerald-400 transition" />
+                    <ArrowRight className="w-3.5 h-3.5 text-muted-subtle group-hover:text-emerald-400 transition" />
                   </button>
                 ))}
               </div>
@@ -204,7 +232,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {searchResults.suppliers.length > 0 && (
               <div>
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-purple-400 px-2 mb-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-supplier px-2 mb-2">
                   <Truck className="w-3.5 h-3.5" />
                   <span>Suppliers</span>
                 </div>
@@ -216,13 +244,13 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                         onNavigate('/dashboard/suppliers');
                         onClose();
                       }}
-                      className="w-full flex items-center justify-between p-2 rounded-lg hover:bg-slate-800/80 transition text-left group cursor-pointer"
+                      className="w-full flex items-center justify-between p-2 rounded-md hover:bg-control-hover transition text-left group cursor-pointer"
                     >
                       <div>
-                        <p className="text-xs font-medium text-slate-200">{s.name}</p>
-                        <p className="text-[11px] text-slate-400">{s.contact_name || s.email}</p>
+                        <p className="text-xs font-medium text-secondary-strong">{s.name}</p>
+                        <p className="text-[11px] text-muted">{s.contact_name || s.email}</p>
                       </div>
-                      <ArrowRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-purple-400 transition" />
+                      <ArrowRight className="w-3.5 h-3.5 text-muted-subtle group-hover:text-supplier transition" />
                     </button>
                   ))}
                 </div>
@@ -231,7 +259,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
 
             {searchResults.locations.length > 0 && (
               <div>
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-400 px-2 mb-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-location px-2 mb-2">
                   <MapPin className="w-3.5 h-3.5" />
                   <span>Locations</span>
                 </div>
@@ -243,13 +271,13 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                         onNavigate('/dashboard/locations');
                         onClose();
                       }}
-                      className="w-full flex items-center justify-between p-2 rounded-lg hover:bg-slate-800/80 transition text-left group cursor-pointer"
+                      className="w-full flex items-center justify-between p-2 rounded-md hover:bg-control-hover transition text-left group cursor-pointer"
                     >
                       <div>
-                        <span className="text-xs font-mono font-semibold text-amber-300 mr-2">{l.code}</span>
-                        <span className="text-xs font-medium text-slate-200">{l.name}</span>
+                        <span className="text-xs font-mono font-semibold text-location mr-2">{l.code}</span>
+                        <span className="text-xs font-medium text-secondary-strong">{l.name}</span>
                       </div>
-                      <ArrowRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-amber-400 transition" />
+                      <ArrowRight className="w-3.5 h-3.5 text-muted-subtle group-hover:text-location transition" />
                     </button>
                   ))}
                 </div>
@@ -259,15 +287,15 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-4 py-2.5 bg-slate-950/80 border-t border-slate-800 flex items-center justify-between text-[11px] text-slate-400">
+        <div className="px-4 py-2.5 bg-panel-inset border-t border-border flex items-center justify-between text-[11px] text-muted">
           <div className="flex items-center gap-3">
-            <span>Press <kbd className="px-1.5 py-0.5 bg-slate-800 border border-slate-700 rounded font-mono text-[10px]">ESC</kbd> to close</span>
+            <span>Press <kbd className="px-1.5 py-0.5 bg-control border border-border-strong rounded font-mono text-[10px]">ESC</kbd> to close</span>
             <span>•</span>
-            <span>Click any item to inspect</span>
+            <span>Select an item to inspect</span>
           </div>
-          <span className="text-cyan-400 font-medium">{products.length} Total Inventory Records</span>
+          <span className="text-accent font-medium">{products.length} Total Inventory Records</span>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 };

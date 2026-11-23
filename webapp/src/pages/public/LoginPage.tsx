@@ -40,73 +40,75 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
   };
 
   return (
-    <div className="min-h-screen bg-page flex flex-col justify-center py-12 sm:px-6 lg:px-8 text-primary-soft selection:bg-selection selection:text-on-selection">
-      <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
+    <main className="flex min-h-dvh flex-col justify-center bg-page px-4 py-8 text-primary-soft selection:bg-selection selection:text-on-selection sm:px-6 sm:py-12">
+      <div className="mx-auto w-full max-w-md text-center">
         <button
+          type="button"
           onClick={() => onNavigate('/')}
-          className="inline-flex items-center gap-2.5 mx-auto text-center cursor-pointer group mb-2"
+          className="group mx-auto mb-4 inline-flex items-center gap-2.5 rounded-md text-center cursor-pointer"
         >
-          <div className="w-10 h-10 rounded-xl bg-accent-fill/10 border border-accent-border/30 flex items-center justify-center text-accent group-hover:bg-accent-fill/20 transition">
-            <Boxes className="w-6 h-6" />
+          <div className="grid size-9 place-items-center rounded-md border border-accent-border-muted bg-accent-surface text-accent-muted transition-colors group-hover:border-accent-border">
+            <Boxes aria-hidden="true" className="size-5" />
           </div>
-          <span className="text-xl font-bold text-primary tracking-tight">Sygkro</span>
+          <span className="text-lg font-semibold tracking-tight text-primary">Sygkro</span>
         </button>
-        <h2 className="text-lg sm:text-xl font-semibold text-secondary-strong">
+        <h1 className="app-page-title wrap-anywhere">
           Sign In to {organization.name}
-        </h2>
-        <p className="text-xs text-muted mt-1">
+        </h1>
+        <p className="app-page-description">
           Access multi-location inventory, barcode processing & movements ledger
         </p>
       </div>
 
-      <div className="mt-6 sm:mx-auto sm:w-full sm:max-w-md px-4 sm:px-0">
-        <div className="bg-card border border-border p-6 sm:p-8 rounded-2xl shadow-2xl space-y-6">
+      <div className="mx-auto mt-6 w-full max-w-md">
+        <div className="app-panel space-y-5 p-4 sm:p-6">
           {/* Standard Login Form */}
-          <form onSubmit={handleCustomLogin} className="space-y-3 text-xs">
+          <form onSubmit={handleCustomLogin} className="space-y-4 text-sm">
             <div>
-              <label className="block font-medium text-secondary mb-1">Corporate Email</label>
+              <label htmlFor="login-email" className="mb-1 block font-medium text-secondary">Corporate Email</label>
               <input
+                id="login-email"
                 type="email"
                 autoComplete="username"
                 required
                 placeholder="operator@company.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full rounded-lg bg-control-inset border border-border px-3 py-2 text-on-control placeholder-muted-subtle focus:outline-hidden focus:border-focus"
+                className="app-field w-full"
               />
             </div>
 
             <div>
-              <label className="block font-medium text-secondary mb-1">Password</label>
+              <label htmlFor="login-password" className="mb-1 block font-medium text-secondary">Password</label>
               <input
+                id="login-password"
                 type="password"
                 autoComplete="current-password"
                 required
-                placeholder="••••••••••••"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full rounded-lg bg-control-inset border border-border px-3 py-2 text-on-control placeholder-muted-subtle focus:outline-hidden focus:border-focus"
+                className="app-field w-full"
               />
             </div>
 
             {error && (
-              <p className="text-[11px] text-danger">{error}</p>
+              <p role="alert" className="wrap-anywhere text-sm text-danger">{error}</p>
             )}
 
             <button
               type="submit"
               disabled={isSigningIn}
-              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-accent-action hover:bg-accent-action-hover text-on-accent font-semibold transition cursor-pointer shadow-sm mt-2"
+              className="app-button-primary min-h-11 w-full"
             >
               <span>{isSigningIn ? 'Signing in...' : 'Sign In to Organization'}</span>
-              <ArrowRight className="w-4 h-4" />
+              <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
             </button>
           </form>
 
           {/* Supabase connection indicator */}
-          <div className="pt-2 border-t border-border text-[11px] text-muted flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-border pt-3 text-xs text-muted">
             <span>Supabase RLS Authentication</span>
-            <span className="font-mono text-accent">
+            <span className="font-mono text-connection-status">
               {isSupabaseActive ? 'Configured' : 'Configuration required'}
             </span>
           </div>
@@ -114,13 +116,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
 
         <div className="mt-4 text-center">
           <button
+            type="button"
             onClick={() => onNavigate('/legal')}
-            className="text-xs text-muted hover:text-primary transition"
+            className="inline-flex min-h-9 items-center rounded-sm text-sm text-muted transition-colors hover:text-primary hover:underline"
           >
             Privacy / Terms / Legal
           </button>
         </div>
       </div>
-    </div>
+    </main>
   );
 };

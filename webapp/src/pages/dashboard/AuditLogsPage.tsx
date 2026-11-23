@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { WorkspaceDialog } from '@/components/layout/WorkspaceDialog';
 import { ShieldCheck, Search, Filter, Terminal, User, FileText } from 'lucide-react';
 import { useInventoryStore } from '@/lib/store/inventoryStore';
 
@@ -33,11 +34,11 @@ export const AuditLogsPage: React.FC<AuditLogsPageProps> = ({ onNavigate }) => {
     <div className="space-y-5 text-xs">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-2 border-b border-border">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-primary tracking-tight flex items-center gap-2">
+          <h1 className="app-page-title flex items-center gap-2">
             <ShieldCheck className="w-6 h-6 text-accent" />
             Administrative Audit Trail
           </h1>
-          <p className="text-muted mt-0.5">
+          <p className="app-page-description">
             Immutable SOC2-ready transaction compliance log of system operations, edits & permissions
           </p>
         </div>
@@ -48,7 +49,7 @@ export const AuditLogsPage: React.FC<AuditLogsPageProps> = ({ onNavigate }) => {
       </div>
 
       {/* Filter Row */}
-      <div className="p-4 rounded-xl bg-card border border-border flex flex-col sm:flex-row gap-3">
+      <div className="p-4 app-panel flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
           <input
@@ -56,14 +57,14 @@ export const AuditLogsPage: React.FC<AuditLogsPageProps> = ({ onNavigate }) => {
             placeholder="Search action, user, entity ID, or IP..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 rounded-lg bg-control-inset border border-border text-on-control placeholder-muted-subtle focus:outline-hidden focus:border-focus"
+            className="app-field w-full pl-9 pr-4"
           />
         </div>
 
         <select
           value={selectedEntity}
           onChange={(e) => setSelectedEntity(e.target.value)}
-          className="rounded-lg bg-control-inset border border-border px-3 py-2 text-secondary focus:outline-hidden"
+          className="app-field max-w-full"
         >
           <option value="all">All Entity Types</option>
           <option value="product">Products</option>
@@ -77,9 +78,9 @@ export const AuditLogsPage: React.FC<AuditLogsPageProps> = ({ onNavigate }) => {
       </div>
 
       {/* Log Table */}
-      <div className="rounded-xl bg-card border border-border overflow-hidden shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+      <div className="app-panel overflow-hidden shadow-xs">
+        <div className="app-scroll-region overflow-x-auto" role="region" aria-label="Audit activity table" tabIndex={0}>
+          <table className="app-table min-w-max w-full">
             <thead>
               <tr className="border-b border-border bg-panel-inset/70 text-muted font-medium">
                 <th className="p-3">Action</th>
@@ -106,7 +107,7 @@ export const AuditLogsPage: React.FC<AuditLogsPageProps> = ({ onNavigate }) => {
                   <td className="p-3 font-sans">
                     {(log.previous_values || log.new_values || log.changes_old || log.changes_new) ? (
                       <button
-                        onClick={() => setInspectedLog(log)}
+                        onClick={(event) => { event.currentTarget.focus(); setInspectedLog(log); }}
                         className="text-[11px] text-accent hover:underline flex items-center gap-1 cursor-pointer"
                       >
                         <FileText className="w-3 h-3" />
@@ -122,53 +123,52 @@ export const AuditLogsPage: React.FC<AuditLogsPageProps> = ({ onNavigate }) => {
                 </tr>
               ))}
             </tbody>
+
           </table>
         </div>
       </div>
 
       {/* JSON Diff Inspector Modal */}
       {inspectedLog && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay/75 backdrop-blur-xs p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-card border border-border p-5 shadow-2xl text-secondary-strong">
-            <div className="flex items-center justify-between border-b border-border pb-3">
-              <h3 className="text-base font-semibold text-primary">
-                Audit Event Diff: {inspectedLog.action}
-              </h3>
-              <button
-                onClick={() => setInspectedLog(null)}
-                className="text-muted hover:text-primary p-1"
-              >
-                ✕
-              </button>
-            </div>
-            <div className="mt-4 space-y-3 font-mono text-xs">
-              {(inspectedLog.previous_values || inspectedLog.changes_old) && (
-                <div>
-                  <span className="text-danger font-semibold block mb-1">State Prior:</span>
-                  <pre className="p-2.5 rounded bg-panel-inset text-danger-muted border border-border overflow-x-auto">
-                    {JSON.stringify(inspectedLog.previous_values || inspectedLog.changes_old, null, 2)}
-                  </pre>
-                </div>
-              )}
-              {(inspectedLog.new_values || inspectedLog.changes_new) && (
-                <div>
-                  <span className="text-success font-semibold block mb-1">State Committed:</span>
-                  <pre className="p-2.5 rounded bg-panel-inset text-success-muted border border-border overflow-x-auto">
-                    {JSON.stringify(inspectedLog.new_values || inspectedLog.changes_new, null, 2)}
-                  </pre>
-                </div>
-              )}
-            </div>
-            <div className="mt-5 flex justify-end">
-              <button
-                onClick={() => setInspectedLog(null)}
-                className="px-4 py-1.5 rounded-lg bg-control text-primary font-medium"
-              >
-                Close
-              </button>
-            </div>
+        <WorkspaceDialog titleId="audit-diff-title" onClose={() => setInspectedLog(null)} className="max-w-lg p-4 sm:p-5">
+          <div className="flex items-center justify-between border-b border-border pb-3">
+            <h2 id="audit-diff-title" className="app-section-title">
+              Audit Event Diff: {inspectedLog.action}
+            </h2>
+            <button
+              onClick={() => setInspectedLog(null)}
+              type="button" aria-label="Close dialog" className="app-icon-button"
+            >
+              ✕
+            </button>
           </div>
-        </div>
+          <div className="mt-4 space-y-3 font-mono text-xs">
+            {(inspectedLog.previous_values || inspectedLog.changes_old) && (
+              <div>
+                <span className="text-danger font-semibold block mb-1">State Prior:</span>
+                <pre className="p-2.5 rounded bg-panel-inset text-danger-muted border border-border overflow-x-auto">
+                  {JSON.stringify(inspectedLog.previous_values || inspectedLog.changes_old, null, 2)}
+                </pre>
+              </div>
+            )}
+            {(inspectedLog.new_values || inspectedLog.changes_new) && (
+              <div>
+                <span className="text-success font-semibold block mb-1">State Committed:</span>
+                <pre className="p-2.5 rounded bg-panel-inset text-success-muted border border-border overflow-x-auto">
+                  {JSON.stringify(inspectedLog.new_values || inspectedLog.changes_new, null, 2)}
+                </pre>
+              </div>
+            )}
+          </div>
+          <div className="mt-5 flex justify-end">
+            <button
+              onClick={() => setInspectedLog(null)}
+              className="app-button-secondary"
+            >
+              Close
+            </button>
+          </div>
+        </WorkspaceDialog>
       )}
     </div>
   );

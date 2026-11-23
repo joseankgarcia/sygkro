@@ -64,69 +64,69 @@ export const DashboardOverviewPage: React.FC<DashboardOverviewPageProps> = ({ on
       {/* Top Banner / Welcome */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-2 border-b border-border">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-primary tracking-tight">
+          <h1 className="app-page-title">
             Inventory Operations Dashboard
           </h1>
-          <p className="text-xs sm:text-sm text-muted mt-0.5">
+          <p className="app-page-description">
             Real-time stock valuation, SKU health metrics, and ledger activity for {organization.name}
           </p>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             onClick={() => onNavigate('/dashboard/inventory/new')}
-            className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap h-10 px-3 rounded-lg bg-accent-action hover:bg-accent-action-hover text-on-accent text-xs sm:text-sm font-medium transition cursor-pointer"
+            className="app-button-primary"
           >
             <PlusCircle className="w-4 h-4 shrink-0" />
             <span>Add Product</span>
           </button>
           <button
             onClick={() => onNavigate('/dashboard/reports')}
-            className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap h-10 px-3 rounded-lg bg-card-hover hover:bg-control-hover text-secondary-strong text-xs sm:text-sm font-medium border border-border-strong transition cursor-pointer"
+            className="app-button-secondary"
           >
             Reports
           </button>
         </div>
       </div>
 
-      {/* KPI Cards Grid */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      {/* Inventory metrics */}
+      <div className="app-panel grid grid-cols-1 min-[380px]:grid-cols-2 xl:grid-cols-4 gap-px overflow-hidden bg-border">
         {/* Total Products */}
-        <div className="p-4 rounded-xl bg-card border border-border/80 shadow-xs">
-          <div className="flex items-center justify-between text-muted">
+        <div className="min-w-0 bg-card p-4">
+          <div className="flex items-center justify-between gap-2 text-muted">
             <span className="text-xs font-medium text-metric-label">Active Products</span>
             <Package className="w-4 h-4 text-accent" />
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-primary">{metrics.activeCount}</span>
+          <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <span className="text-2xl font-semibold tabular-nums text-primary">{metrics.activeCount}</span>
             <span className="text-xs text-muted font-mono">SKUs</span>
           </div>
           <p className="text-[11px] text-metric-detail mt-1">Across {categories.length} categories</p>
         </div>
 
         {/* Total Inventory Units */}
-        <div className="p-4 rounded-xl bg-card border border-border/80 shadow-xs">
-          <div className="flex items-center justify-between text-muted">
+        <div className="min-w-0 bg-card p-4">
+          <div className="flex items-center justify-between gap-2 text-muted">
             <span className="text-xs font-medium text-metric-label">Total On-Hand Units</span>
-            <Boxes className="w-4 h-4 text-success" />
+            <Boxes className="h-4 w-4 shrink-0 text-muted-subtle" />
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-primary">{metrics.totalUnits.toLocaleString()}</span>
+          <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <span className="text-2xl font-semibold tabular-nums text-primary">{metrics.totalUnits.toLocaleString()}</span>
             <span className="text-xs text-muted font-mono">units</span>
           </div>
           <p className="text-[11px] text-metric-detail mt-1">Stored in {locations.length} warehouse locations</p>
         </div>
 
         {/* Total Inventory Valuation */}
-        <div className="p-4 rounded-xl bg-card border border-border/80 shadow-xs">
-          <div className="flex items-center justify-between text-muted">
+        <div className="min-w-0 bg-card p-4">
+          <div className="flex items-center justify-between gap-2 text-muted">
             <span className="text-xs font-medium text-metric-label">Asset Valuation (Cost)</span>
-            <DollarSign className="w-4 h-4 text-warning" />
+            <DollarSign className="h-4 w-4 shrink-0 text-muted-subtle" />
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-primary">
+          <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <span className="text-2xl font-semibold tabular-nums text-primary">
               ${metrics.totalValuation.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
             </span>
-            <span className="text-[11px] text-success font-medium">
+            <span className="text-xs text-muted font-medium tabular-nums">
               ${metrics.totalSalesPotential.toLocaleString('en-US', { maximumFractionDigits: 0 })} MSRP
             </span>
           </div>
@@ -134,39 +134,40 @@ export const DashboardOverviewPage: React.FC<DashboardOverviewPageProps> = ({ on
         </div>
 
         {/* Critical Stock Alerts */}
-        <div
+        <button
+          type="button"
           onClick={() => onNavigate('/dashboard/inventory?filter=low_stock')}
-          className="p-4 rounded-xl bg-card border border-border/80 shadow-xs cursor-pointer hover:border-border-strong transition"
+          className="min-w-0 bg-card p-4 text-left cursor-pointer transition-colors hover:bg-card-hover focus-visible:-outline-offset-2"
         >
-          <div className="flex items-center justify-between text-muted">
+          <span className="flex items-center justify-between gap-2 text-muted">
             <span className="text-xs font-medium text-metric-label">Requires Reorder</span>
             <AlertTriangle className="w-4 h-4 text-warning" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-3">
-            <div className="flex items-center gap-1">
-              <span className="text-2xl font-bold text-warning">{metrics.lowStock.length}</span>
+          </span>
+          <span className="mt-2 flex items-baseline gap-3">
+            <span className="flex items-center gap-1">
+              <span className="text-2xl font-semibold tabular-nums text-warning">{metrics.lowStock.length}</span>
               <span className="text-[10px] text-metric-label uppercase font-mono">Low</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <span className="text-2xl font-bold text-danger">{metrics.outOfStock.length}</span>
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="text-2xl font-semibold tabular-nums text-danger">{metrics.outOfStock.length}</span>
               <span className="text-[10px] text-metric-label uppercase font-mono">Empty</span>
-            </div>
-          </div>
-          <p className="text-[11px] text-metric-detail mt-1 flex items-center justify-between">
+            </span>
+          </span>
+          <span className="text-[11px] text-metric-detail mt-1 flex items-center justify-between">
             <span>Critical stock thresholds</span>
             <ArrowRight className="w-3 h-3 text-accent" />
-          </p>
-        </div>
+          </span>
+        </button>
       </div>
 
       {/* Main Grid: Category Valuation Chart & Critical Items */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Category Breakdown (2 Cols) */}
-        <div className="lg:col-span-2 p-5 rounded-xl bg-card border border-border">
+        <div className="lg:col-span-2 p-5 app-panel">
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-2">
               <Layers className="w-4 h-4 text-accent" />
-              <h2 className="text-sm font-semibold text-primary">Inventory Value by Category</h2>
+              <h2 className="app-section-title">Inventory Value by Category</h2>
             </div>
             <button
               onClick={() => onNavigate('/dashboard/categories')}
@@ -235,54 +236,56 @@ export const DashboardOverviewPage: React.FC<DashboardOverviewPageProps> = ({ on
         </div>
 
         {/* Low Stock Watchlist (1 Col) */}
-        <div className="p-5 rounded-xl bg-card border border-border flex flex-col">
+        <div className="p-5 app-panel flex flex-col">
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-warning" />
-              <h2 className="text-sm font-semibold text-primary">Attention Needed</h2>
+              <h2 className="app-section-title">Attention Needed</h2>
             </div>
             <span className="text-[11px] px-2 py-0.5 rounded bg-warning-fill/10 text-warning border border-warning-border/20 font-medium">
               {metrics.lowStock.length + metrics.outOfStock.length} items
             </span>
           </div>
 
-          <div className="flex-1 space-y-2.5 overflow-y-auto max-h-[320px] pr-1">
+          <div className="flex-1 divide-y divide-border overflow-y-auto max-h-80">
             {metrics.outOfStock.map((p) => (
-              <div
+              <button
+                type="button"
                 key={positionKey(p)}
                 onClick={() => onNavigate(`/dashboard/inventory/${positionKey(p)}`)}
-                className="p-2.5 rounded-lg bg-danger-surface/20 border border-danger-border-subtle/40 hover:border-danger-border-hover/60 cursor-pointer transition text-xs"
+                className="w-full rounded-md px-2.5 py-3 text-left text-xs transition-colors hover:bg-card-hover cursor-pointer focus-visible:-outline-offset-2"
               >
-                <div className="flex items-center justify-between">
+                <span className="flex items-center justify-between">
                   <span className="font-mono text-accent-muted font-semibold">{p.sku}</span>
-                  <span className="text-[10px] px-1.5 py-0.2 rounded bg-danger-fill/20 text-danger-muted font-medium">
+                  <span className="text-xs px-1.5 py-0.5 rounded bg-danger-fill/20 text-danger-muted font-medium">
                     0 units
                   </span>
-                </div>
-                <p className="text-secondary-strong font-medium truncate mt-1">{p.name}</p>
-                <p className="text-[11px] text-danger mt-0.5">
+                </span>
+                <span className="block text-secondary-strong font-medium break-words mt-1">{p.name}</span>
+                <span className="block text-[11px] text-danger mt-0.5">
                   Out of Stock • Suggested Reorder: {p.reorder_quantity} {p.unit}
-                </p>
-              </div>
+                </span>
+              </button>
             ))}
 
             {metrics.lowStock.map((p) => (
-              <div
+              <button
+                type="button"
                 key={positionKey(p)}
                 onClick={() => onNavigate(`/dashboard/inventory/${positionKey(p)}`)}
-                className="p-2.5 rounded-lg bg-warning-surface/20 border border-warning-border-subtle/40 hover:border-warning-border-hover/60 cursor-pointer transition text-xs"
+                className="w-full rounded-md px-2.5 py-3 text-left text-xs transition-colors hover:bg-card-hover cursor-pointer focus-visible:-outline-offset-2"
               >
-                <div className="flex items-center justify-between">
+                <span className="flex items-center justify-between">
                   <span className="font-mono text-accent-muted font-semibold">{p.sku}</span>
-                  <span className="text-[10px] px-1.5 py-0.2 rounded bg-warning-fill/20 text-warning-muted font-medium">
+                  <span className="text-xs px-1.5 py-0.5 rounded bg-warning-fill/20 text-warning-muted font-medium">
                     {p.quantity} {p.unit} left
                   </span>
-                </div>
-                <p className="text-secondary-strong font-medium truncate mt-1">{p.name}</p>
-                <p className="text-[11px] text-metric-detail mt-0.5">
+                </span>
+                <span className="block text-secondary-strong font-medium break-words mt-1">{p.name}</span>
+                <span className="block text-[11px] text-metric-detail mt-0.5">
                   Threshold: {p.reorder_level} • Order: +{p.reorder_quantity} {p.unit}
-                </p>
-              </div>
+                </span>
+              </button>
             ))}
 
             {metrics.lowStock.length === 0 && metrics.outOfStock.length === 0 && (
@@ -294,7 +297,7 @@ export const DashboardOverviewPage: React.FC<DashboardOverviewPageProps> = ({ on
 
           <button
             onClick={() => onNavigate('/dashboard/inventory?filter=low_stock')}
-            className="mt-3 w-full text-center py-2 rounded-lg bg-card-hover hover:bg-control-hover text-xs text-accent font-medium transition"
+            className="app-button-secondary mt-3 w-full"
           >
             Review Low Stock Reorder List
           </button>
@@ -302,11 +305,11 @@ export const DashboardOverviewPage: React.FC<DashboardOverviewPageProps> = ({ on
       </div>
 
       {/* Recent Inventory Activity Ledger Preview */}
-      <div className="p-5 rounded-xl bg-card border border-border">
-        <div className="flex items-center justify-between mb-4">
+      <div className="p-5 app-panel">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Clock className="w-4 h-4 text-accent" />
-            <h2 className="text-sm font-semibold text-primary">Recent Stock Activity Ledger</h2>
+            <h2 className="app-section-title">Recent Stock Activity Ledger</h2>
           </div>
           <button
             onClick={() => onNavigate('/dashboard/movements')}
@@ -317,12 +320,13 @@ export const DashboardOverviewPage: React.FC<DashboardOverviewPageProps> = ({ on
         </div>
 
         <div className="divide-y divide-border/80">
+          {movements.length === 0 && <p className="py-2 text-sm text-muted">No recent stock activity.</p>}
           {movements.slice(0, 5).map((m) => {
             const product = products.find((p) => p.id === m.product_id && p.location_id === m.location_id && p.uom_id === m.uom_id);
             const isPositive = m.movement_type === 'stock_in' || m.movement_type === 'return';
             return (
               <div key={m.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
-                <div className="flex items-center gap-3">
+                <div className="flex min-w-0 items-center gap-3">
                   <div
                     className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
                       isPositive
@@ -332,19 +336,19 @@ export const DashboardOverviewPage: React.FC<DashboardOverviewPageProps> = ({ on
                   >
                     {isPositive ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownRight className="w-4 h-4" />}
                   </div>
-                  <div>
-                    <div className="flex items-center gap-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                       <span className="font-semibold text-secondary-strong">
                         {product ? product.sku : 'Product'}
                       </span>
-                      <span className="text-muted truncate max-w-xs sm:max-w-md">
+                      <span className="wrap-anywhere text-muted">
                         {product?.name || m.reason}
                       </span>
                     </div>
-                    <div className="text-[11px] text-muted flex items-center gap-2 mt-0.5">
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted">
                       <span className="capitalize">{m.movement_type.replace('_', ' ')}</span>
                       <span>•</span>
-                      <span>{m.reason}</span>
+                      <span className="wrap-anywhere">{m.reason}</span>
                       {m.performer_name && (
                         <>
                           <span>•</span>

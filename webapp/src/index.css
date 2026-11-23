@@ -1,56 +1,62 @@
 @import "tailwindcss";
 
 @theme {
-  --color-page: rgb(18, 18, 18);
+  --color-page: #17191D;
+  --font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
 
-  --color-card: rgb(34, 34, 34);
-  --color-card-hover: rgb(42, 42, 42);
+  --color-card: #25282D;
+  --color-elevated: #30343A;
+  --color-card-hover: var(--color-elevated);
 
 
   /*Sidebar*/
-  --color-sidebar: rgb(18, 18, 18);
-  --color-sidebar-border: rgb(42, 42, 42);
+  --color-sidebar: #121417;
+  --color-sidebar-border: var(--color-border);
 
-  --color-sidebar-text: rgb(235, 235, 235);
-  --color-sidebar-text-active: rgb(255, 255, 255);
+  --color-sidebar-text: var(--color-secondary);
+  --color-sidebar-text-active: var(--color-primary);
 
-  --color-sidebar-footer: rgb(24, 24, 24);
-  --color-sidebar-footer-text: rgb(148, 163, 184);
+  --color-sidebar-footer: var(--color-sidebar);
+  --color-sidebar-footer-text: var(--color-secondary);
 
  /*Metric*/
-  --color-metric-label: rgb(255, 255, 255);
-  --color-metric-detail: rgb(255, 255, 255);
+  --color-metric-label: var(--color-secondary);
+  --color-metric-detail: var(--color-secondary);
 
-  --color-control-hover: rgb(51, 65, 85);
-  --color-muted-subtle: rgb(235, 235, 235);
+  --color-control-hover: var(--color-elevated);
+  --color-muted-subtle: var(--color-secondary);
   --color-overlay: rgb(0, 0, 0);
 
-  --color-border: rgb(0 0 0 / 35%);
-  --color-border-strong: rgb(51, 65, 85);
+  --color-border: #3A3D43;
+  --color-border-strong: #7C838D;
 
-  --color-primary: rgb(255, 255, 255);
-  --color-primary-soft: rgb(241, 245, 249);
-  --color-secondary-strong: rgb(226, 232, 240);
-  --color-secondary: rgb(203, 213, 225);
-  --color-muted: rgb(235, 235, 235);
-  --color-disabled: rgb(71, 85, 105);
+  --color-primary: #F4F4F5;
+  --color-primary-soft: var(--color-primary);
+  --color-secondary-strong: #D5D8DE;
+  --color-secondary: #A8ADB6;
+  --color-muted: var(--color-secondary);
+  --color-disabled: #777D87;
 
   --color-on-warning: rgb(2, 6, 23);
 
   /*-- Inset Start --*/
 
-  --color-panel-inset: rgb(24, 24, 24);
-  --color-control-inset: rgb( 24, 24, 24);
+  --color-panel-inset: #1C1F24;
+  --color-control-inset: #1C1F24;
 
    /*-- Inset End --*/
 
   /* Accent, stock status, and category chart colors. */
-  --color-accent: rgb(235, 235, 235);
-  --color-accent-hover: var(--color-cyan-300);
-  --color-accent-muted: var(--color-cyan-300);
-  --color-accent-action: var(--color-cyan-600);
-  --color-accent-action-hover: var(--color-cyan-500);
-  --color-on-accent: var(--color-white);
+  --color-accent: #FFCC00;
+  --color-accent-fill: var(--color-accent);
+  --color-selection: var(--color-accent);
+  --color-on-selection: var(--color-on-accent);
+  --color-accent-pressed: #E6B800;
+  --color-accent-hover: #FFDC4D;
+  --color-accent-muted: #E3C465;
+  --color-accent-action: var(--color-accent);
+  --color-accent-action-hover: var(--color-accent-hover);
+  --color-on-accent: var(--color-page);
   --color-success: var(--color-emerald-400);
   --color-success-fill: var(--color-emerald-500);
   --color-warning: var(--color-amber-400);
@@ -72,21 +78,22 @@
   --color-chart-quaternary: var(--color-emerald-500);
 
   /* Semantic colors required by the migrated dashboard pages. */
-  --color-accent-border: var(--color-cyan-500);
-  --color-accent-border-bright: var(--color-cyan-400);
-  --color-accent-border-muted: var(--color-cyan-800);
-  --color-accent-subtle: var(--color-cyan-200);
-  --color-accent-surface: var(--color-cyan-950);
-  --color-control: var(--color-slate-800);
+  --color-accent-border: #C5A326;
+  --color-accent-border-bright: var(--color-accent);
+  --color-accent-border-muted: #786423;
+  --color-accent-subtle: #FFE686;
+  --color-accent-surface: #332B15;
+  --color-control: var(--color-card);
 
-  --color-control-muted: var(--color-slate-900);
+  --color-control-muted: var(--color-panel-inset);
   --color-danger-action: var(--color-red-600);
   --color-danger-action-hover: var(--color-red-500);
   --color-danger-border: var(--color-red-500);
   --color-danger-border-muted: var(--color-red-800);
   --color-danger-hover: var(--color-red-300);
   --color-danger-surface-strong: var(--color-red-900);
-  --color-focus: var(--color-cyan-500);
+  --color-focus: var(--color-accent);
+  --color-connection-status: #80D9E7;
   --color-info: var(--color-blue-400);
   --color-info-border: var(--color-blue-500);
   --color-info-fill: var(--color-blue-500);
@@ -94,7 +101,7 @@
   --color-location: var(--color-amber-400);
   --color-location-border: var(--color-amber-500);
   --color-location-fill: var(--color-amber-500);
-  --color-on-control: var(--color-white);
+  --color-on-control: var(--color-primary);
   --color-on-danger: var(--color-white);
   --color-on-success: var(--color-white);
   --color-role-admin: var(--color-purple-400);
@@ -124,5 +131,47 @@
   --color-warning-subtle: var(--color-amber-200);
   --color-warning-surface-strong: var(--color-amber-900);
 
+}
+
+@layer base {
+  html { color-scheme: dark; }
+  body:has(.app-dialog[open]) { overflow: hidden; }
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  .app-page-title { @apply text-xl font-semibold leading-tight tracking-tight text-primary sm:text-2xl; }
+  .app-page-description { @apply mt-1 text-sm leading-5 text-muted; }
+  .app-section-title { @apply text-sm font-semibold leading-5 text-primary; }
+  .app-panel { @apply rounded-lg border border-border bg-card; }
+  .app-button-primary, .app-button-secondary {
+    @apply inline-flex min-h-9 cursor-pointer items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium leading-4 transition-colors disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .app-button-primary { @apply bg-accent-action text-on-accent enabled:hover:bg-accent-action-hover enabled:active:bg-accent-pressed; }
+  .app-button-secondary { @apply border border-border-strong bg-control text-primary hover:bg-control-hover; }
+  .app-icon-button {
+    @apply inline-grid size-9 shrink-0 cursor-pointer place-items-center rounded-md text-secondary hover:bg-control-hover hover:text-primary transition-colors min-[360px]:size-10 sm:size-9;
+  }
+  .app-field {
+    @apply min-h-9 min-w-0 rounded-md border border-border-strong bg-control-inset px-3 py-2 text-base text-on-control placeholder:text-muted-subtle sm:text-sm;
+  }
+  .app-field:read-only:is(input, textarea), .app-field:disabled { @apply bg-control-muted text-muted; }
+  .app-field[aria-invalid="true"] { @apply border-danger-border; }
+  .app-scroll-region { @apply max-w-full overflow-x-auto overscroll-x-contain; }
+  .app-scroll-region:focus-visible { outline-offset: -2px; }
+  .app-table { @apply w-full border-collapse text-left text-sm tabular-nums; }
+  .app-table thead { @apply bg-panel-inset text-muted; }
+  .app-table thead th { @apply font-medium; }
 }
 

@@ -94,17 +94,17 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onNavigate }) => {
     <div className="space-y-6 text-xs">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-2 border-b border-border">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-primary tracking-tight">
+          <h1 className="app-page-title">
             Operational Inventory Reports
           </h1>
-          <p className="text-muted mt-0.5">
+          <p className="app-page-description">
             Audit-grade accounting reports, capital valuation, stock distribution & CSV exports
           </p>
         </div>
 
         <button
           onClick={() => downloadCSVReport(activeReport)}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent-action hover:bg-accent-action-hover text-on-accent font-medium transition cursor-pointer"
+          className="app-button-primary"
         >
           <Download className="w-4 h-4" />
           <span>Export Active Report (.CSV)</span>
@@ -114,42 +114,34 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onNavigate }) => {
       {/* Report tabs */}
       <div className="flex flex-wrap gap-2">
         <button
+          type="button"
           onClick={() => setActiveReport('valuation')}
-          className={`px-3 py-2 rounded-lg font-medium transition cursor-pointer ${
-            activeReport === 'valuation'
-              ? 'bg-accent-action text-on-accent shadow-xs'
-              : 'bg-control-muted border border-border text-secondary hover:text-primary'
-          }`}
+          aria-pressed={activeReport === 'valuation'}
+          className={activeReport === 'valuation' ? 'app-button-primary' : 'app-button-secondary'}
         >
           Inventory Valuation & Margins
         </button>
         <button
+          type="button"
           onClick={() => setActiveReport('low_stock')}
-          className={`px-3 py-2 rounded-lg font-medium transition cursor-pointer ${
-            activeReport === 'low_stock'
-              ? 'bg-accent-action text-on-accent shadow-xs'
-              : 'bg-control-muted border border-border text-secondary hover:text-primary'
-          }`}
+          aria-pressed={activeReport === 'low_stock'}
+          className={activeReport === 'low_stock' ? 'app-button-primary' : 'app-button-secondary'}
         >
           Critical Replenishment Watchlist
         </button>
         <button
+          type="button"
           onClick={() => setActiveReport('category')}
-          className={`px-3 py-2 rounded-lg font-medium transition cursor-pointer ${
-            activeReport === 'category'
-              ? 'bg-accent-action text-on-accent shadow-xs'
-              : 'bg-control-muted border border-border text-secondary hover:text-primary'
-          }`}
+          aria-pressed={activeReport === 'category'}
+          className={activeReport === 'category' ? 'app-button-primary' : 'app-button-secondary'}
         >
           Category Distribution
         </button>
         <button
+          type="button"
           onClick={() => setActiveReport('location')}
-          className={`px-3 py-2 rounded-lg font-medium transition cursor-pointer ${
-            activeReport === 'location'
-              ? 'bg-accent-action text-on-accent shadow-xs'
-              : 'bg-control-muted border border-border text-secondary hover:text-primary'
-          }`}
+          aria-pressed={activeReport === 'location'}
+          className={activeReport === 'location' ? 'app-button-primary' : 'app-button-secondary'}
         >
           Warehouse Facilities Balance
         </button>
@@ -158,191 +150,203 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onNavigate }) => {
       {/* Report 1: Valuation */}
       {activeReport === 'valuation' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-            <div className="p-4 rounded-xl bg-card border border-border">
+          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 xl:grid-cols-4 gap-3">
+            <div className="p-4 app-panel">
               <span className="text-metric-label">Total Asset Landed Cost</span>
-              <p className="text-xl font-bold text-primary font-mono mt-1">
+              <p className="text-xl font-semibold tabular-nums text-primary mt-1">
                 ${valuationMetrics.totalCost.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </p>
             </div>
-            <div className="p-4 rounded-xl bg-card border border-border">
+            <div className="p-4 app-panel">
               <span className="text-metric-label">Total Retail / MSRP Value</span>
-              <p className="text-xl font-bold text-success font-mono mt-1">
+              <p className="text-xl font-semibold tabular-nums text-success mt-1">
                 ${valuationMetrics.totalRetail.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </p>
             </div>
-            <div className="p-4 rounded-xl bg-card border border-border">
+            <div className="p-4 app-panel">
               <span className="text-metric-label">Unrealized Gross Margin</span>
-              <p className="text-xl font-bold text-accent font-mono mt-1">
+              <p className="text-xl font-semibold tabular-nums text-accent mt-1">
                 ${valuationMetrics.potentialProfit.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </p>
             </div>
-            <div className="p-4 rounded-xl bg-card border border-border">
+            <div className="p-4 app-panel">
               <span className="text-metric-label">Blended Portfolio Margin</span>
-              <p className="text-xl font-bold text-primary font-mono mt-1">
+              <p className="text-xl font-semibold tabular-nums text-primary mt-1">
                 {valuationMetrics.margin}%
               </p>
             </div>
           </div>
 
           {/* Top 10 High Value SKUs Table */}
-          <div className="rounded-xl bg-card border border-border overflow-hidden">
-            <div className="p-3 bg-panel-inset border-b border-border font-semibold text-primary">
+          <div className="app-panel overflow-hidden">
+            <h2 className="app-section-title px-4 py-3 bg-panel-inset border-b border-border">
               Highest Capital Value SKUs
+            </h2>
+            <div className="app-scroll-region overflow-x-auto" role="region" aria-label="Asset valuation table" tabIndex={0}>
+              <table className="app-table min-w-max w-full">
+                <thead>
+                  <tr className="border-b border-border text-muted">
+                    <th className="p-3">SKU</th>
+                    <th className="p-3">Product Name</th>
+                    <th className="p-3 text-right">Units</th>
+                    <th className="p-3 text-right">Landed Cost</th>
+                    <th className="p-3 text-right">Selling Price</th>
+                    <th className="p-3 text-right">Asset Valuation</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/60">
+                  {[...activeProducts]
+                    .sort((a, b) => b.quantity * b.cost - a.quantity * a.cost)
+                    .slice(0, 8)
+                    .map((p) => (
+                      <tr key={p.id} className="hover:bg-card-hover/40">
+                        <td className="p-3 font-mono font-bold text-accent-muted">{p.sku}</td>
+                        <td className="p-3 text-primary">{p.name}</td>
+                        <td className="p-3 text-right font-mono">{p.quantity} {p.unit}</td>
+                        <td className="p-3 text-right font-mono">${p.cost.toFixed(2)}</td>
+                        <td className="p-3 text-right font-mono text-success">${p.selling_price.toFixed(2)}</td>
+                        <td className="p-3 text-right font-mono font-bold text-primary">
+                          ${(p.quantity * p.cost).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+
+              </table>
             </div>
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-border text-muted">
-                  <th className="p-3">SKU</th>
-                  <th className="p-3">Product Name</th>
-                  <th className="p-3 text-right">Units</th>
-                  <th className="p-3 text-right">Landed Cost</th>
-                  <th className="p-3 text-right">Selling Price</th>
-                  <th className="p-3 text-right">Asset Valuation</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/60">
-                {[...activeProducts]
-                  .sort((a, b) => b.quantity * b.cost - a.quantity * a.cost)
-                  .slice(0, 8)
-                  .map((p) => (
-                    <tr key={p.id} className="hover:bg-card-hover/40">
-                      <td className="p-3 font-mono font-bold text-accent-muted">{p.sku}</td>
-                      <td className="p-3 text-primary">{p.name}</td>
-                      <td className="p-3 text-right font-mono">{p.quantity} {p.unit}</td>
-                      <td className="p-3 text-right font-mono">${p.cost.toFixed(2)}</td>
-                      <td className="p-3 text-right font-mono text-success">${p.selling_price.toFixed(2)}</td>
-                      <td className="p-3 text-right font-mono font-bold text-primary">
-                        ${(p.quantity * p.cost).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                      </td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
           </div>
         </div>
       )}
 
       {/* Report 2: Low Stock */}
       {activeReport === 'low_stock' && (
-        <div className="rounded-xl bg-card border border-border overflow-hidden">
-          <div className="p-3 bg-panel-inset border-b border-border font-semibold text-primary flex items-center gap-2">
+        <div className="app-panel overflow-hidden">
+          <h2 className="app-section-title px-4 py-3 bg-panel-inset border-b border-border flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-warning" />
             <span>Replenishment Priority Table</span>
+          </h2>
+          <div className="app-scroll-region overflow-x-auto" role="region" aria-label="Stock replenishment table" tabIndex={0}>
+            <table className="app-table min-w-max w-full">
+              <thead>
+                <tr className="border-b border-border text-muted">
+                  <th className="p-3">SKU</th>
+                  <th className="p-3">Product Name</th>
+                  <th className="p-3 text-right">Stock Level</th>
+                  <th className="p-3 text-right">Min Threshold</th>
+                  <th className="p-3 text-right">Recommended Order</th>
+                  <th className="p-3">Supplier</th>
+                  <th className="p-3 text-right">Est. Restock Cost</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {activeProducts
+                  .filter((p) => p.quantity <= p.reorder_level)
+                  .map((p) => {
+                    const s = suppliers.find((sup) => sup.id === p.supplier_id);
+                    const restockCost = p.reorder_quantity * p.cost;
+                    return (
+                      <tr key={p.id} className="hover:bg-card-hover/40">
+                        <td className="p-3 font-mono font-bold text-accent-muted">{p.sku}</td>
+                        <td className="p-3 text-primary">{p.name}</td>
+                        <td className="p-3 text-right font-mono font-bold text-warning">{p.quantity} {p.unit}</td>
+                        <td className="p-3 text-right font-mono text-muted">{p.reorder_level}</td>
+                        <td className="p-3 text-right font-mono font-bold text-accent-muted">+{p.reorder_quantity}</td>
+                        <td className="p-3 text-secondary">{s?.name || 'Direct'}</td>
+                        <td className="p-3 text-right font-mono text-primary">
+                          ${restockCost.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                        </td>
+                      </tr>
+                    );
+                  })}
+              </tbody>
+
+            </table>
           </div>
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-border text-muted">
-                <th className="p-3">SKU</th>
-                <th className="p-3">Product Name</th>
-                <th className="p-3 text-right">Stock Level</th>
-                <th className="p-3 text-right">Min Threshold</th>
-                <th className="p-3 text-right">Recommended Order</th>
-                <th className="p-3">Supplier</th>
-                <th className="p-3 text-right">Est. Restock Cost</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/60">
-              {activeProducts
-                .filter((p) => p.quantity <= p.reorder_level)
-                .map((p) => {
-                  const s = suppliers.find((sup) => sup.id === p.supplier_id);
-                  const restockCost = p.reorder_quantity * p.cost;
-                  return (
-                    <tr key={p.id} className="hover:bg-card-hover/40">
-                      <td className="p-3 font-mono font-bold text-accent-muted">{p.sku}</td>
-                      <td className="p-3 text-primary">{p.name}</td>
-                      <td className="p-3 text-right font-mono font-bold text-warning">{p.quantity} {p.unit}</td>
-                      <td className="p-3 text-right font-mono text-muted">{p.reorder_level}</td>
-                      <td className="p-3 text-right font-mono font-bold text-accent-muted">+{p.reorder_quantity}</td>
-                      <td className="p-3 text-secondary">{s?.name || 'Direct'}</td>
-                      <td className="p-3 text-right font-mono text-primary">
-                        ${restockCost.toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                      </td>
-                    </tr>
-                  );
-                })}
-            </tbody>
-          </table>
         </div>
       )}
 
       {/* Report 3: Category Breakdown */}
       {activeReport === 'category' && (
-        <div className="rounded-xl bg-card border border-border overflow-hidden">
-          <div className="p-3 bg-panel-inset border-b border-border font-semibold text-primary">
+        <div className="app-panel overflow-hidden">
+          <h2 className="app-section-title px-4 py-3 bg-panel-inset border-b border-border">
             Category Asset Distribution
-          </div>
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-border text-muted">
-                <th className="p-3">Category</th>
-                <th className="p-3 text-right">SKU Count</th>
-                <th className="p-3 text-right">On-Hand Units</th>
-                <th className="p-3 text-right">Inventory Valuation</th>
-                <th className="p-3 text-right">Portfolio Share</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/60">
-              {categories.map((c) => {
-                const catProds = activeProducts.filter((p) => p.category_id === c.id);
-                const units = catProds.reduce((sum, p) => sum + p.quantity, 0);
-                const val = catProds.reduce((sum, p) => sum + p.quantity * p.cost, 0);
-                const share = valuationMetrics.totalCost > 0 ? (val / valuationMetrics.totalCost) * 100 : 0;
+          </h2>
+          <div className="app-scroll-region overflow-x-auto" role="region" aria-label="Category portfolio table" tabIndex={0}>
+            <table className="app-table min-w-max w-full">
+              <thead>
+                <tr className="border-b border-border text-muted">
+                  <th className="p-3">Category</th>
+                  <th className="p-3 text-right">SKU Count</th>
+                  <th className="p-3 text-right">On-Hand Units</th>
+                  <th className="p-3 text-right">Inventory Valuation</th>
+                  <th className="p-3 text-right">Portfolio Share</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {categories.map((c) => {
+                  const catProds = activeProducts.filter((p) => p.category_id === c.id);
+                  const units = catProds.reduce((sum, p) => sum + p.quantity, 0);
+                  const val = catProds.reduce((sum, p) => sum + p.quantity * p.cost, 0);
+                  const share = valuationMetrics.totalCost > 0 ? (val / valuationMetrics.totalCost) * 100 : 0;
 
-                return (
-                  <tr key={c.id} className="hover:bg-card-hover/40">
-                    <td className="p-3 font-semibold text-primary">{c.name}</td>
-                    <td className="p-3 text-right font-mono">{catProds.length}</td>
-                    <td className="p-3 text-right font-mono">{units.toLocaleString()}</td>
-                    <td className="p-3 text-right font-mono font-bold text-primary">
-                      ${val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </td>
-                    <td className="p-3 text-right font-mono text-accent">{share.toFixed(1)}%</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                  return (
+                    <tr key={c.id} className="hover:bg-card-hover/40">
+                      <td className="p-3 font-semibold text-primary">{c.name}</td>
+                      <td className="p-3 text-right font-mono">{catProds.length}</td>
+                      <td className="p-3 text-right font-mono">{units.toLocaleString()}</td>
+                      <td className="p-3 text-right font-mono font-bold text-primary">
+                        ${val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </td>
+                      <td className="p-3 text-right font-mono text-accent">{share.toFixed(1)}%</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+
+            </table>
+          </div>
         </div>
       )}
 
       {/* Report 4: Location Facilities */}
       {activeReport === 'location' && (
-        <div className="rounded-xl bg-card border border-border overflow-hidden">
-          <div className="p-3 bg-panel-inset border-b border-border font-semibold text-primary">
+        <div className="app-panel overflow-hidden">
+          <h2 className="app-section-title px-4 py-3 bg-panel-inset border-b border-border">
             Facility Inventory Balance
-          </div>
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-border text-muted">
-                <th className="p-3">Warehouse Code</th>
-                <th className="p-3">Facility Name</th>
-                <th className="p-3 text-right">Assigned SKUs</th>
-                <th className="p-3 text-right">Total Units</th>
-                <th className="p-3 text-right">Facility Asset Value</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/60">
-              {locations.map((l) => {
-                const locProds = activeProducts.filter((p) => p.location_id === l.id);
-                const units = locProds.reduce((sum, p) => sum + p.quantity, 0);
-                const val = locProds.reduce((sum, p) => sum + p.quantity * p.cost, 0);
+          </h2>
+          <div className="app-scroll-region overflow-x-auto" role="region" aria-label="Warehouse distribution table" tabIndex={0}>
+            <table className="app-table min-w-max w-full">
+              <thead>
+                <tr className="border-b border-border text-muted">
+                  <th className="p-3">Warehouse Code</th>
+                  <th className="p-3">Facility Name</th>
+                  <th className="p-3 text-right">Assigned SKUs</th>
+                  <th className="p-3 text-right">Total Units</th>
+                  <th className="p-3 text-right">Facility Asset Value</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {locations.map((l) => {
+                  const locProds = activeProducts.filter((p) => p.location_id === l.id);
+                  const units = locProds.reduce((sum, p) => sum + p.quantity, 0);
+                  const val = locProds.reduce((sum, p) => sum + p.quantity * p.cost, 0);
 
-                return (
-                  <tr key={l.id} className="hover:bg-card-hover/40">
-                    <td className="p-3 font-mono font-bold text-location">{l.code}</td>
-                    <td className="p-3 font-medium text-primary">{l.name}</td>
-                    <td className="p-3 text-right font-mono">{locProds.length}</td>
-                    <td className="p-3 text-right font-mono">{units.toLocaleString()}</td>
-                    <td className="p-3 text-right font-mono font-bold text-primary">
-                      ${val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                  return (
+                    <tr key={l.id} className="hover:bg-card-hover/40">
+                      <td className="p-3 font-mono font-bold text-location">{l.code}</td>
+                      <td className="p-3 font-medium text-primary">{l.name}</td>
+                      <td className="p-3 text-right font-mono">{locProds.length}</td>
+                      <td className="p-3 text-right font-mono">{units.toLocaleString()}</td>
+                      <td className="p-3 text-right font-mono font-bold text-primary">
+                        ${val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+
+            </table>
+          </div>
         </div>
       )}
     </div>

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { WorkspaceDialog } from '@/components/layout/WorkspaceDialog';
 import { MapPin, Plus, Edit, Trash2, X, AlertCircle } from 'lucide-react';
 import { useInventoryStore } from '@/lib/store/inventoryStore';
 
@@ -77,18 +78,18 @@ export const LocationsPage: React.FC<LocationsPageProps> = ({ onNavigate }) => {
     <div className="space-y-5 text-xs">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-2 border-b border-border">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-primary tracking-tight">
+          <h1 className="app-page-title">
             Warehouse & Storage Locations
           </h1>
-          <p className="text-muted mt-0.5">
+          <p className="app-page-description">
             Physical distribution hubs, logistics centers, and localized storage zones
           </p>
         </div>
 
         {hasPermission('locations.manage') && (
           <button
-            onClick={handleOpenNew}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent-action hover:bg-accent-action-hover text-on-accent font-medium transition cursor-pointer"
+            onClick={(event) => { event.currentTarget.focus(); handleOpenNew(); }}
+            className="app-button-primary self-start"
           >
             <Plus className="w-4 h-4" />
             <span>Add Warehouse Facility</span>
@@ -96,7 +97,7 @@ export const LocationsPage: React.FC<LocationsPageProps> = ({ onNavigate }) => {
         )}
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
         {locations.map((loc) => {
           const locProducts = products.filter((p) => p.location_id === loc.id);
           const totalUnits = locProducts.reduce((sum, p) => sum + p.quantity, 0);
@@ -105,7 +106,7 @@ export const LocationsPage: React.FC<LocationsPageProps> = ({ onNavigate }) => {
           return (
             <div
               key={loc.id}
-              className="p-5 rounded-xl bg-card border border-border flex flex-col justify-between hover:border-border-strong transition"
+              className="app-panel min-w-0 p-4 flex flex-col justify-between sm:p-5"
             >
               <div>
                 <div className="flex items-center justify-between">
@@ -118,15 +119,17 @@ export const LocationsPage: React.FC<LocationsPageProps> = ({ onNavigate }) => {
                   {hasPermission('locations.manage') && (
                     <div className="flex items-center gap-1">
                       <button
-                        onClick={() => handleOpenEdit(loc)}
-                        className="p-1 text-muted hover:text-primary"
+                        onClick={(event) => { event.currentTarget.focus(); handleOpenEdit(loc); }}
+                        className="app-icon-button"
+                        aria-label="Edit location"
                         title="Edit location"
                       >
                         <Edit className="w-3.5 h-3.5" />
                       </button>
                       <button
                         onClick={() => handleDelete(loc.id, loc.name)}
-                        className="p-1 text-muted hover:text-danger"
+                        className="app-icon-button hover:text-danger"
+                        aria-label="Delete location"
                         title="Delete location"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -141,7 +144,7 @@ export const LocationsPage: React.FC<LocationsPageProps> = ({ onNavigate }) => {
                 </div>
               </div>
 
-              <div className="mt-4 pt-3 border-t border-border/80 flex items-center justify-between text-[11px]">
+              <div className="mt-4 pt-3 border-t border-border flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div>
                   <span className="text-metric-label">SKUs: </span>
                   <span className="font-semibold text-primary font-mono">{locProducts.length}</span>
@@ -165,79 +168,80 @@ export const LocationsPage: React.FC<LocationsPageProps> = ({ onNavigate }) => {
 
       {/* Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay/75 backdrop-blur-xs p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-card border border-border p-5 shadow-2xl text-secondary-strong">
-            <div className="flex items-center justify-between border-b border-border pb-3">
-              <h3 className="text-base font-semibold text-primary">
-                {editingId ? 'Edit Warehouse Location' : 'Register New Warehouse'}
-              </h3>
-              <button onClick={() => setModalOpen(false)} className="text-muted hover:text-primary p-1">
-                <X className="w-4 h-4" />
-              </button>
+        <WorkspaceDialog titleId="location-editor-title" onClose={() => setModalOpen(false)} className="max-w-sm p-4 sm:p-5">
+          <div className="flex items-center justify-between border-b border-border pb-3">
+            <h2 id="location-editor-title" className="app-section-title">
+              {editingId ? 'Edit Warehouse Location' : 'Register New Warehouse'}
+            </h2>
+            <button onClick={() => setModalOpen(false)} type="button" aria-label="Close editor" className="app-icon-button">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <form onSubmit={handleSubmit} className="mt-4 space-y-3">
+            <div>
+              <label htmlFor="location-facility-name" className="block font-medium text-secondary mb-1">Facility Name</label>
+              <input
+                id="location-facility-name"
+                type="text"
+                placeholder="e.g. Austin Logistics Hub"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="app-field w-full"
+                required
+              />
             </div>
 
-            <form onSubmit={handleSubmit} className="mt-4 space-y-3">
-              <div>
-                <label className="block font-medium text-secondary mb-1">Facility Name</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Austin Logistics Hub"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control"
-                  required
-                />
-              </div>
+            <div>
+              <label htmlFor="location-facility-code-uppercase" className="block font-medium text-secondary mb-1">Facility Code (Uppercase)</label>
+              <input
+                id="location-facility-code-uppercase"
+                type="text"
+                placeholder="e.g. ATX-01"
+                value={code}
+                onChange={(e) => setCode(e.target.value.toUpperCase())}
+                className="app-field w-full font-mono"
+                required
+              />
+            </div>
 
-              <div>
-                <label className="block font-medium text-secondary mb-1">Facility Code (Uppercase)</label>
-                <input
-                  type="text"
-                  placeholder="e.g. ATX-01"
-                  value={code}
-                  onChange={(e) => setCode(e.target.value.toUpperCase())}
-                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control font-mono"
-                  required
-                />
-              </div>
+            <div>
+              <label htmlFor="location-address-dock-door" className="block font-medium text-secondary mb-1">Address / Dock Door</label>
+              <input
+                id="location-address-dock-door"
+                type="text"
+                placeholder="e.g. 100 Industrial Parkway, Austin, TX"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                className="app-field w-full"
+              />
+            </div>
 
-              <div>
-                <label className="block font-medium text-secondary mb-1">Address / Dock Door</label>
-                <input
-                  type="text"
-                  placeholder="e.g. 100 Industrial Parkway, Austin, TX"
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control"
-                />
+            {error && (
+              <div role="alert" className="p-2.5 rounded-lg bg-danger-surface/40 border border-danger-border-subtle/60 text-danger-muted flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
+                <span>{error}</span>
               </div>
+            )}
 
-              {error && (
-                <div className="p-2.5 rounded-lg bg-danger-surface/40 border border-danger-border-subtle/60 text-danger-muted flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
-                  <span>{error}</span>
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-border">
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 rounded-lg bg-control text-secondary"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSaving}
-                  className="px-4 py-2 rounded-lg bg-accent-action hover:bg-accent-action-hover font-semibold text-on-accent"
-                >
-                  Save Warehouse
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+            <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-border">
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="app-button-secondary"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSaving}
+                className="app-button-primary"
+              >
+                Save Warehouse
+              </button>
+            </div>
+          </form>
+        </WorkspaceDialog>
       )}
     </div>
   );

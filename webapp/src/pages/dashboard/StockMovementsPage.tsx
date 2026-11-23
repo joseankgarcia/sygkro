@@ -71,10 +71,10 @@ export const StockMovementsPage: React.FC<StockMovementsPageProps> = ({ onNaviga
     <div className="space-y-5 text-xs">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-2 border-b border-border">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-primary tracking-tight">
+          <h1 className="app-page-title">
             Inventory Movements Ledger
           </h1>
-          <p className="text-muted mt-0.5">
+          <p className="app-page-description">
             Immutable transaction history of every stock-in, dispatch, transfer, and cycle adjustment
           </p>
         </div>
@@ -89,7 +89,7 @@ export const StockMovementsPage: React.FC<StockMovementsPageProps> = ({ onNaviga
       </div>
 
       {/* Filter row */}
-      <div className="p-4 rounded-xl bg-card border border-border flex flex-col sm:flex-row gap-3">
+      <div className="p-4 app-panel flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
           <input
@@ -97,14 +97,14 @@ export const StockMovementsPage: React.FC<StockMovementsPageProps> = ({ onNaviga
             placeholder="Search by SKU, product name, reason, PO #, or user..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 rounded-lg bg-control-inset border border-border text-on-control placeholder-muted-subtle focus:outline-hidden focus:border-focus"
+            className="app-field w-full pl-9 pr-4"
           />
         </div>
 
         <select
           value={selectedType}
           onChange={(e) => setSelectedType(e.target.value as any)}
-          className="rounded-lg bg-control-inset border border-border px-3 py-2 text-secondary focus:outline-hidden"
+          className="app-field max-w-full"
         >
           <option value="all">All Movement Types ({movements.length})</option>
           <option value="stock_in">Stock In</option>
@@ -118,9 +118,9 @@ export const StockMovementsPage: React.FC<StockMovementsPageProps> = ({ onNaviga
       </div>
 
       {/* Ledger Table */}
-      <div className="rounded-xl bg-card border border-border overflow-hidden shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+      <div className="app-panel overflow-hidden shadow-xs">
+        <div className="app-scroll-region overflow-x-auto" role="region" aria-label="Stock movement ledger table" tabIndex={0}>
+          <table className="app-table min-w-max w-full">
             <thead>
               <tr className="border-b border-border bg-panel-inset/70 text-muted font-medium">
                 <th className="p-3">Type</th>
@@ -220,6 +220,7 @@ export const StockMovementsPage: React.FC<StockMovementsPageProps> = ({ onNaviga
                 })
               )}
             </tbody>
+
           </table>
         </div>
       </div>

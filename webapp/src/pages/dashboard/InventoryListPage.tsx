@@ -6,6 +6,8 @@ import {
   Download,
   Upload,
   ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
   Search,
   CheckSquare,
   Square,
@@ -25,6 +27,7 @@ import {
   AlertCircle,
   CheckCircle2,
 } from 'lucide-react';
+import { WorkspaceDialog } from '@/components/layout/WorkspaceDialog';
 import { positionKey, resolveProduct } from '@/lib/supabase/inventoryPersistence';
 import { useInventoryStore } from '@/lib/store/inventoryStore';
 import { Product, StockStatus, ProductStatus, MovementType } from '@/types/inventory';
@@ -189,6 +192,24 @@ export const InventoryListPage: React.FC<InventoryListPageProps> = ({
     }
   };
 
+  const renderSortHeader = (field: typeof sortField, label: string, alignRight = false, className?: string) => {
+    const direction = sortField === field ? (sortAsc ? 'ascending' : 'descending') : undefined;
+    const SortIcon = direction === 'ascending' ? ArrowUp : direction === 'descending' ? ArrowDown : ArrowUpDown;
+
+    return (
+      <th scope="col" aria-sort={direction} className={className}>
+        <button
+          type="button"
+          onClick={() => handleSort(field)}
+          className={`flex min-h-10 w-full items-center gap-1 whitespace-nowrap px-3 py-2 hover:text-primary cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus ${alignRight ? 'justify-end text-right' : 'text-left'}`}
+        >
+          <span>{label}</span>
+          <SortIcon aria-hidden="true" className={`w-3 h-3 shrink-0 ${direction ? 'text-primary' : 'text-muted-subtle'}`} />
+        </button>
+      </th>
+    );
+  };
+
   const toggleSelectAll = () => {
     if (selectedIds.length === paginatedProducts.length) {
       setSelectedIds([]);
@@ -318,14 +339,14 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
   };
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-4">
       {/* Header & Main Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-2 border-b border-border">
+      <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-3 border-b border-border pb-3">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-primary tracking-tight">
+          <h1 className="app-page-title">
             Inventory Management
           </h1>
-          <p className="text-xs sm:text-sm text-muted">
+          <p className="app-page-description">
             {filteredProducts.length} of {products.length} catalog items match current view
           </p>
         </div>
@@ -334,7 +355,7 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
           {/* Export CSV */}
           <button
             onClick={() => exportToCSV(filteredProducts)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-control hover:bg-control-hover text-secondary-strong text-xs font-medium border border-border-strong transition cursor-pointer"
+            className="app-button-secondary"
           >
             <Download className="w-3.5 h-3.5 text-accent" />
             <span>Export CSV</span>
@@ -343,8 +364,11 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
           {/* Import CSV */}
           {hasPermission('products.write') && (
             <button
-              onClick={() => setIsImportOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-control hover:bg-control-hover text-secondary-strong text-xs font-medium border border-border-strong transition cursor-pointer"
+              onClick={(event) => {
+                event.currentTarget.focus();
+                setIsImportOpen(true);
+              }}
+              className="app-button-secondary"
             >
               <Upload className="w-3.5 h-3.5 text-accent" />
               <span>Import CSV</span>
@@ -355,7 +379,7 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
           {hasPermission('products.write') && (
             <button
               onClick={() => onNavigate('/dashboard/inventory/new')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent-action hover:bg-accent-action-hover text-on-accent text-xs sm:text-sm font-medium transition cursor-pointer shadow-sm"
+              className="app-button-primary"
             >
               <Plus className="w-4 h-4" />
               <span>Add Product</span>
@@ -365,25 +389,30 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
       </div>
 
       {/* Filter Bar Controls */}
-      <div className="p-4 rounded-xl bg-card border border-border space-y-3">
-        <div className="flex flex-col md:flex-row gap-3">
+      <div className="app-panel space-y-3 p-3 sm:p-4">
+        <div className="flex flex-col xl:flex-row gap-3">
           {/* Search box */}
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
             <input
-              type="text"
-              placeholder="Filter by SKU, name, barcode, supplier, or location..."
+              type="search"
+              aria-label="Search inventory"
+              placeholder="Search inventory"
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
                 setCurrentPage(1);
               }}
-              className="w-full pl-9 pr-4 py-2 rounded-lg bg-control-inset/80 border border-border text-xs sm:text-sm text-on-control placeholder-muted-subtle focus:outline-hidden focus:border-focus"
+              className="app-field w-full pl-9 pr-10 [&::-webkit-search-cancel-button]:hidden"
             />
             {search && (
               <button
-                onClick={() => setSearch('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted hover:text-primary"
+                aria-label="Clear inventory search"
+                onClick={() => {
+                  setSearch('');
+                  setCurrentPage(1);
+                }}
+                className="absolute right-1 top-1/2 -translate-y-1/2 grid size-8 place-items-center rounded-md text-muted hover:text-primary"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -391,14 +420,15 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
           </div>
 
           {/* Quick Stock Status Pills */}
-          <div className="flex items-center gap-1 bg-panel-inset/60 p-1 rounded-lg border border-border overflow-x-auto text-xs">
+          <div role="group" aria-label="Stock availability" className="grid grid-cols-2 sm:grid-cols-4 gap-1 rounded-md border border-border bg-panel-inset p-1 text-xs">
             <button
               onClick={() => {
                 setStockStatus('all');
                 setCurrentPage(1);
               }}
-              className={`px-2.5 py-1 rounded-md font-medium transition cursor-pointer ${
-                stockStatus === 'all' ? 'bg-accent-action text-on-accent' : 'text-muted hover:text-primary'
+              aria-pressed={stockStatus === 'all'}
+              className={`min-h-8 whitespace-nowrap rounded-sm px-2.5 font-medium transition-colors cursor-pointer ${
+                stockStatus === 'all' ? 'bg-card text-primary shadow-xs' : 'text-muted hover:bg-card-hover hover:text-primary'
               }`}
             >
               All Stock
@@ -408,8 +438,9 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                 setStockStatus('in_stock');
                 setCurrentPage(1);
               }}
-              className={`px-2.5 py-1 rounded-md font-medium transition cursor-pointer ${
-                stockStatus === 'in_stock' ? 'bg-success-action text-on-success' : 'text-muted hover:text-primary'
+              aria-pressed={stockStatus === 'in_stock'}
+              className={`min-h-8 whitespace-nowrap rounded-sm px-2.5 font-medium transition-colors cursor-pointer ${
+                stockStatus === 'in_stock' ? 'bg-card text-primary shadow-xs' : 'text-muted hover:bg-card-hover hover:text-primary'
               }`}
             >
               In Stock
@@ -419,8 +450,9 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                 setStockStatus('low_stock');
                 setCurrentPage(1);
               }}
-              className={`px-2.5 py-1 rounded-md font-medium transition cursor-pointer ${
-                stockStatus === 'low_stock' ? 'bg-warning-action text-primary' : 'text-muted hover:text-primary'
+              aria-pressed={stockStatus === 'low_stock'}
+              className={`min-h-8 whitespace-nowrap rounded-sm px-2.5 font-medium transition-colors cursor-pointer ${
+                stockStatus === 'low_stock' ? 'bg-card text-primary shadow-xs' : 'text-muted hover:bg-card-hover hover:text-primary'
               }`}
             >
               Low Stock
@@ -430,8 +462,9 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                 setStockStatus('out_of_stock');
                 setCurrentPage(1);
               }}
-              className={`px-2.5 py-1 rounded-md font-medium transition cursor-pointer ${
-                stockStatus === 'out_of_stock' ? 'bg-danger-action text-on-danger' : 'text-muted hover:text-primary'
+              aria-pressed={stockStatus === 'out_of_stock'}
+              className={`min-h-8 whitespace-nowrap rounded-sm px-2.5 font-medium transition-colors cursor-pointer ${
+                stockStatus === 'out_of_stock' ? 'bg-card text-primary shadow-xs' : 'text-muted hover:bg-card-hover hover:text-primary'
               }`}
             >
               Out of Stock
@@ -440,76 +473,88 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
         </div>
 
         {/* Dropdown Filters row */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-border/80 text-xs">
+        <div className="grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-4 gap-3 border-t border-border pt-3 text-xs">
           {/* Category */}
-          <select
-            value={selectedCategory}
-            onChange={(e) => {
-              setSelectedCategory(e.target.value);
-              setCurrentPage(1);
-            }}
-            className="rounded-lg bg-control-inset border border-border px-2.5 py-1.5 text-secondary focus:outline-hidden"
-          >
-            <option value="all">All Categories ({categories.length})</option>
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
-          </select>
+          <label className="grid min-w-0 gap-1 font-medium text-secondary">
+            <span>Category</span>
+            <select
+              value={selectedCategory}
+              onChange={(e) => {
+                setSelectedCategory(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="app-field min-w-0 w-full"
+            >
+              <option value="all">All Categories</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          </label>
 
           {/* Supplier */}
-          <select
-            value={selectedSupplier}
-            onChange={(e) => {
-              setSelectedSupplier(e.target.value);
-              setCurrentPage(1);
-            }}
-            className="rounded-lg bg-control-inset border border-border px-2.5 py-1.5 text-secondary focus:outline-hidden"
-          >
-            <option value="all">All Suppliers ({suppliers.length})</option>
-            {suppliers.map((s) => (
-              <option key={s.id} value={s.id}>{s.name}</option>
-            ))}
-          </select>
+          <label className="grid min-w-0 gap-1 font-medium text-secondary">
+            <span>Supplier</span>
+            <select
+              value={selectedSupplier}
+              onChange={(e) => {
+                setSelectedSupplier(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="app-field min-w-0 w-full"
+            >
+              <option value="all">All Suppliers</option>
+              {suppliers.map((s) => (
+                <option key={s.id} value={s.id}>{s.name}</option>
+              ))}
+            </select>
+          </label>
 
           {/* Location */}
-          <select
-            value={selectedLocation}
-            onChange={(e) => {
-              setSelectedLocation(e.target.value);
-              setCurrentPage(1);
-            }}
-            className="rounded-lg bg-control-inset border border-border px-2.5 py-1.5 text-secondary focus:outline-hidden"
-          >
-            <option value="all">All Warehouses ({locations.length})</option>
-            {locations.map((l) => (
-              <option key={l.id} value={l.id}>{l.code} - {l.name}</option>
-            ))}
-          </select>
+          <label className="grid min-w-0 gap-1 font-medium text-secondary">
+            <span>Warehouse</span>
+            <select
+              value={selectedLocation}
+              onChange={(e) => {
+                setSelectedLocation(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="app-field min-w-0 w-full"
+            >
+              <option value="all">All Warehouses</option>
+              {locations.map((l) => (
+                <option key={l.id} value={l.id}>{l.code} - {l.name}</option>
+              ))}
+            </select>
+          </label>
 
           {/* Status */}
-          <select
-            value={productStatus}
-            onChange={(e) => {
-              setProductStatus(e.target.value as any);
-              setCurrentPage(1);
-            }}
-            className="rounded-lg bg-control-inset border border-border px-2.5 py-1.5 text-secondary focus:outline-hidden"
-          >
-            <option value="active">Active Products</option>
-            <option value="archived">Archived Products</option>
-            <option value="all">All Statuses</option>
-          </select>
+          <label className="grid min-w-0 gap-1 font-medium text-secondary">
+            <span>Lifecycle status</span>
+            <select
+              value={productStatus}
+              onChange={(e) => {
+                setProductStatus(e.target.value as any);
+                setCurrentPage(1);
+              }}
+              className="app-field min-w-0 w-full"
+            >
+              <option value="active">Active Products</option>
+              <option value="archived">Archived Products</option>
+              <option value="all">All Statuses</option>
+            </select>
+          </label>
         </div>
       </div>
 
       {/* Bulk Action Bar */}
       {selectedIds.length > 0 && (
-        <div className="flex items-center justify-between p-3 rounded-lg bg-accent-surface/40 border border-accent-border-muted/60 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-accent-border-muted bg-accent-surface/40 p-3 text-xs">
           <div className="flex items-center gap-2 text-accent-subtle">
             <CheckSquare className="w-4 h-4 text-accent" />
             <span>{selectedIds.length} item(s) selected</span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => {
                 const selectedProducts = products.filter((p) => selectedIds.includes(positionKey(p)));
@@ -538,226 +583,184 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
       )}
 
       {/* Professional Data Table */}
-      <div className="rounded-xl bg-card border border-border overflow-hidden shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-border bg-panel-inset/70 text-muted font-medium select-none">
-                <th className="p-3 w-10 text-center">
-                  <button onClick={toggleSelectAll} className="p-0.5 text-muted hover:text-primary cursor-pointer">
-                    {selectedIds.length === paginatedProducts.length && paginatedProducts.length > 0 ? (
-                      <CheckSquare className="w-4 h-4 text-accent" />
-                    ) : (
-                      <Square className="w-4 h-4" />
-                    )}
-                  </button>
-                </th>
-                <th className="p-3 cursor-pointer hover:text-primary" onClick={() => handleSort('sku')}>
-                  <div className="flex items-center gap-1">
-                    <span>SKU / Barcode</span>
-                    <ArrowUpDown className="w-3 h-3 text-muted-subtle" />
-                  </div>
-                </th>
-                <th className="p-3 cursor-pointer hover:text-primary" onClick={() => handleSort('name')}>
-                  <div className="flex items-center gap-1">
-                    <span>Product Name</span>
-                    <ArrowUpDown className="w-3 h-3 text-muted-subtle" />
-                  </div>
-                </th>
-                <th className="p-3 hidden md:table-cell">Category</th>
-                <th className="p-3 hidden lg:table-cell">Location</th>
-                <th className="p-3 cursor-pointer hover:text-primary text-right" onClick={() => handleSort('quantity')}>
-                  <div className="flex items-center justify-end gap-1">
-                    <span>On Hand</span>
-                    <ArrowUpDown className="w-3 h-3 text-muted-subtle" />
-                  </div>
-                </th>
-                <th className="p-3 text-center">Stock Health</th>
-                <th className="p-3 hidden sm:table-cell cursor-pointer hover:text-primary text-right" onClick={() => handleSort('cost')}>
-                  <div className="flex items-center justify-end gap-1">
-                    <span>Cost</span>
-                    <ArrowUpDown className="w-3 h-3 text-muted-subtle" />
-                  </div>
-                </th>
-                <th className="p-3 cursor-pointer hover:text-primary text-right" onClick={() => handleSort('value')}>
-                  <div className="flex items-center justify-end gap-1">
-                    <span>Total Value</span>
-                    <ArrowUpDown className="w-3 h-3 text-muted-subtle" />
-                  </div>
-                </th>
-                <th className="p-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/60">
-              {!isLoaded ? (
-                <tr>
-                  <td colSpan={10} className="p-8 text-center text-muted" role="status">Loading inventory...</td>
-                </tr>
-              ) : inventoryError ? (
-                <tr>
-                  <td colSpan={10} className="p-8 text-center">
-                    <p role="alert" className="text-danger">{inventoryError}</p>
-                    <button onClick={() => void reloadInventory()} className="mt-3 text-accent hover:underline">Retry</button>
-                  </td>
-                </tr>
-              ) : paginatedProducts.length === 0 ? (
-                <tr>
-                  <td colSpan={10} className="p-8 text-center text-muted-subtle">
-                    <Package className="w-8 h-8 mx-auto mb-2 text-disabled" />
-                    <p className="font-medium text-muted">{products.length ? 'No inventory products match criteria' : 'No inventory is visible to your account'}</p>
-                    <p className="text-[11px] mt-1">{products.length ? 'Try broadening your search or resetting filters.' : 'If stock is expected, ask an administrator to verify your active user role and inventory read permissions.'}</p>
-                  </td>
-                </tr>
-              ) : (
-                paginatedProducts.map((p) => {
-                  const isSelected = selectedIds.includes(positionKey(p));
-                  const isLow = p.quantity > 0 && p.quantity <= p.reorder_level;
-                  const isOut = p.quantity <= 0;
-                  const cat = categories.find((c) => c.id === p.category_id);
-                  const loc = p.location;
-                  const totalVal = p.quantity * p.cost;
-
-                  return (
-                    <tr
-                      key={`${p.id}:${p.location_id}:${p.unit}`}
-                      className={`hover:bg-card-hover/50 transition ${
-                        isSelected ? 'bg-accent-surface/20' : ''
-                      }`}
-                    >
-                      <td className="p-3 text-center">
-                        <button
-                          onClick={() => toggleSelectOne(positionKey(p))}
-                          className="p-0.5 text-muted hover:text-primary cursor-pointer"
-                        >
-                          {isSelected ? (
-                            <CheckSquare className="w-4 h-4 text-accent" />
-                          ) : (
-                            <Square className="w-4 h-4" />
-                          )}
-                        </button>
-                      </td>
-
-                      {/* SKU / Barcode */}
-                      <td className="p-3 font-mono">
-                        <div
-                          onClick={() => onNavigate(`/dashboard/inventory/${positionKey(p)}`)}
-                          className="cursor-pointer group"
-                        >
-                          <span className="font-bold text-accent-muted group-hover:text-accent-subtle group-hover:underline">
-                            {p.sku}
-                          </span>
-                          {p.barcode && (
-                            <span className="block text-[10px] text-muted">
-                              {p.barcode}
-                            </span>
-                          )}
-                        </div>
-                      </td>
-
-                      {/* Name & Desc */}
-                      <td className="p-3 max-w-xs">
-                        <div
-                          onClick={() => onNavigate(`/dashboard/inventory/${positionKey(p)}`)}
-                          className="font-medium text-primary truncate cursor-pointer hover:text-accent-hover transition"
-                        >
-                          {p.name}
-                        </div>
-                        {p.notes && (
-                          <div className="text-[10px] text-muted truncate mt-0.5">
-                            {p.notes}
-                          </div>
-                        )}
-                      </td>
-
-                      {/* Category */}
-                      <td className="p-3 hidden md:table-cell text-secondary">
-                        {cat?.name || '—'}
-                      </td>
-
-                      {/* Location */}
-                      <td className="p-3 hidden lg:table-cell">
-                        {loc ? (
-                          <span className="font-mono text-location text-[11px] px-1.5 py-0.5 rounded bg-location-fill/10 border border-location-border/20">
-                            {loc.name || loc.code}
-                          </span>
+      <div className="app-panel min-w-0 overflow-hidden">
+        {!isLoaded ? (
+          <p className="p-8 text-center text-muted" role="status">Loading inventory...</p>
+        ) : inventoryError ? (
+          <div className="p-8 text-center">
+            <p role="alert" className="wrap-anywhere text-danger">{inventoryError}</p>
+            <button type="button" onClick={() => void reloadInventory()} className="app-button-secondary mt-3">Retry</button>
+          </div>
+        ) : paginatedProducts.length === 0 ? (
+          <div className="p-8 text-center text-muted">
+            <Package aria-hidden="true" className="mx-auto mb-2 size-8 text-muted-subtle" />
+            <p className="font-medium text-primary">{products.length ? 'No inventory products match criteria' : 'No inventory is visible to your account'}</p>
+            <p className="mt-1 text-sm">{products.length ? 'Try broadening your search or resetting filters.' : 'If stock is expected, ask an administrator to verify your active user role and inventory read permissions.'}</p>
+          </div>
+        ) : (
+          <>
+            <div className="app-scroll-region" role="region" aria-label="Inventory table" tabIndex={0}>
+              <table className="app-table w-full min-w-[54rem] border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b border-border bg-panel-inset text-muted text-xs select-none">
+                    <th className="w-10 px-2 py-1 text-center">
+                      <button
+                        type="button"
+                        onClick={toggleSelectAll}
+                        aria-label="Select all inventory on this page"
+                        aria-pressed={selectedIds.length === paginatedProducts.length && paginatedProducts.length > 0}
+                        className="grid size-8 place-items-center rounded-md text-muted hover:bg-card-hover hover:text-primary cursor-pointer"
+                      >
+                        {selectedIds.length === paginatedProducts.length && paginatedProducts.length > 0 ? (
+                          <CheckSquare className="w-4 h-4 text-accent" />
                         ) : (
-                          <span className="text-muted-subtle">—</span>
+                          <Square className="w-4 h-4" />
                         )}
-                      </td>
+                      </button>
+                    </th>
+                    {renderSortHeader('name', 'Product', false, 'min-w-32 sm:min-w-52')}
+                    {renderSortHeader('quantity', 'On Hand', true)}
+                    <th scope="col" className="px-3 py-2 text-center">Stock Health</th>
+                    <th scope="col" className="px-3 py-2 text-right">Actions</th>
+                    {renderSortHeader('sku', 'SKU / Barcode')}
+                    <th scope="col" className="px-3 py-2">Category</th>
+                    <th scope="col" className="px-3 py-2">Location</th>
+                    {renderSortHeader('cost', 'Cost', true)}
+                    {renderSortHeader('value', 'Total Value', true)}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/60">
+                  {paginatedProducts.map((p) => {
+                      const isSelected = selectedIds.includes(positionKey(p));
+                      const isLow = p.quantity > 0 && p.quantity <= p.reorder_level;
+                      const isOut = p.quantity <= 0;
+                      const cat = categories.find((c) => c.id === p.category_id);
+                      const loc = p.location;
+                      const totalVal = p.quantity * p.cost;
 
-                      {/* Quantity */}
-                      <td className="p-3 text-right font-mono font-semibold text-primary">
-                        {p.quantity.toLocaleString()}{' '}
-                        <span className="text-[10px] text-muted font-sans font-normal">
-                          {p.unit}
-                        </span>
-                      </td>
-
-                      {/* Stock Health badge */}
-                      <td className="p-3 text-center">
-                        {isOut ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-danger-fill/15 text-danger-muted border border-danger-border/30">
-                            Out of Stock
-                          </span>
-                        ) : isLow ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-warning-fill/15 text-warning-muted border border-warning-border/30">
-                            Low Stock (≤{p.reorder_level})
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-success-fill/15 text-success-muted border border-success-border/30">
-                            In Stock
-                          </span>
-                        )}
-                      </td>
-
-                      {/* Cost */}
-                      <td className="p-3 hidden sm:table-cell text-right font-mono text-secondary">
-                        ${p.cost.toFixed(2)}
-                      </td>
-
-                      {/* Total Value */}
-                      <td className="p-3 text-right font-mono font-semibold text-primary-soft">
-                        ${totalVal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                      </td>
-
-                      {/* Actions */}
-                      <td className="p-3 text-right">
-                        <div className="flex items-center justify-end gap-1">
-                          {/* Quick Adjust Button */}
-                          {(hasPermission('inventory.receive') || hasPermission('inventory.issue') || hasPermission('inventory.count')) && (
+                      return (
+                        <tr
+                          key={`${p.id}:${p.location_id}:${p.unit}`}
+                          className={`hover:bg-card-hover/50 transition ${
+                            isSelected ? 'bg-accent-surface/20' : ''
+                          }`}
+                        >
+                          <td className="px-2 py-1 text-center">
                             <button
-                              onClick={() => {
-                                setQuickStockProduct(p);
-                                setMovementType('stock_in');
-                                setMovementQty(p.reorder_quantity || 10);
-                              }}
-                              title="Stock In / Out / Adjust"
-                              className="p-1 rounded text-accent hover:text-primary hover:bg-card-hover transition cursor-pointer"
+                              type="button"
+                              onClick={() => toggleSelectOne(positionKey(p))}
+                              aria-label={`Select ${p.name}${loc ? ` at ${loc.name || loc.code}` : ''}`}
+                              aria-pressed={isSelected}
+                              className="grid size-8 place-items-center rounded-md text-muted hover:bg-card-hover hover:text-primary cursor-pointer"
                             >
-                              <ArrowDownUp className="w-3.5 h-3.5" />
+                              {isSelected ? (
+                                <CheckSquare className="w-4 h-4 text-accent" />
+                              ) : (
+                                <Square className="w-4 h-4" />
+                              )}
                             </button>
-                          )}
+                          </td>
 
-                          {/* View details */}
-                          <button
-                            onClick={() => onNavigate(`/dashboard/inventory/${positionKey(p)}`)}
-                            title="View Product Details"
-                            className="p-1 rounded text-muted hover:text-primary hover:bg-card-hover transition cursor-pointer"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                          <th scope="row" className="w-36 max-w-56 px-3 py-2 text-left sm:w-56 font-normal">
+                            <button
+                              type="button"
+                              onClick={() => onNavigate(`/dashboard/inventory/${positionKey(p)}`)}
+                              className="block max-w-full rounded-sm text-left font-semibold text-primary wrap-anywhere hover:text-accent-hover hover:underline cursor-pointer"
+                            >
+                              {p.name}
+                            </button>
+                            <div className="mt-0.5 wrap-anywhere text-xs text-muted sm:hidden">
+                              {[p.sku, loc?.name || loc?.code].filter(Boolean).join(' · ')}
+                            </div>
+                            {p.notes && <div className="mt-0.5 truncate text-xs text-muted">{p.notes}</div>}
+                          </th>
+
+                          {/* Quantity */}
+                          <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums font-semibold text-primary">
+                            {p.quantity.toLocaleString()}{' '}
+                            <span className="text-xs text-muted font-normal">
+                              {p.unit}
+                            </span>
+                          </td>
+
+                          {/* Stock Health badge */}
+                          <td className="whitespace-nowrap px-3 py-2 text-center">
+                            {isOut ? (
+                              <span className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium bg-danger-fill/15 text-danger-muted border border-danger-border/30">
+                                Out of Stock
+                              </span>
+                            ) : isLow ? (
+                              <span className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium bg-warning-fill/15 text-warning-muted border border-warning-border/30">
+                                Low Stock (≤{p.reorder_level})
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium bg-success-fill/15 text-success-muted border border-success-border/30">
+                                In Stock
+                              </span>
+                            )}
+                          </td>
+
+                          {/* Actions */}
+                          <td className="whitespace-nowrap px-2 py-1 text-right">
+                            <div className="flex items-center justify-end gap-1">
+                              {/* Quick Adjust Button */}
+                              {(hasPermission('inventory.receive') || hasPermission('inventory.issue') || hasPermission('inventory.count')) && (
+                                <button
+                                  onClick={(event) => {
+                                    event.currentTarget.focus();
+                                    setQuickStockProduct(p);
+                                    setMovementType('stock_in');
+                                    setMovementQty(p.reorder_quantity || 10);
+                                  }}
+                                  title="Stock In / Out / Adjust"
+                                  aria-label={`Adjust stock for ${p.name}`}
+                                  className="grid size-8 place-items-center rounded-md text-accent hover:text-primary hover:bg-card-hover transition-colors cursor-pointer"
+                                >
+                                  <ArrowDownUp className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+
+                              {/* View details */}
+                              <button
+                                onClick={() => onNavigate(`/dashboard/inventory/${positionKey(p)}`)}
+                                title="View Product Details"
+                                aria-label={`View details for ${p.name}`}
+                                className="grid size-8 place-items-center rounded-md text-muted hover:text-primary hover:bg-card-hover transition-colors cursor-pointer"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2 tabular-nums text-secondary">
+                            {p.sku}
+                            {p.barcode && <span className="block text-xs text-muted">{p.barcode}</span>}
+                          </td>
+                          <td className="px-3 py-2 text-secondary">{cat?.name || '—'}</td>
+                          <td className="px-3 py-2 text-secondary">{loc?.name || loc?.code || '—'}</td>
+
+                          {/* Cost */}
+                          <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-secondary">
+                            ${p.cost.toFixed(2)}
+                          </td>
+
+                          {/* Total Value */}
+                          <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums font-semibold text-primary-soft">
+                            ${totalVal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </td>
+
+                        </tr>
+                      );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <p className="border-t border-border px-3 py-2 text-xs text-muted xl:hidden">Scroll the table to see more columns.</p>
+          </>
+        )}
 
         {/* Table Pagination */}
-        <div className="p-3 bg-panel-inset/70 border-t border-border flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-muted">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-3 py-2 text-xs tabular-nums text-muted">
           <div className="flex items-center gap-2">
             <span>Show</span>
             <select
@@ -766,7 +769,8 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                 setPageSize(Number(e.target.value));
                 setCurrentPage(1);
               }}
-              className="rounded bg-control-muted border border-border px-2 py-1 text-secondary-strong"
+              aria-label="Rows per page"
+              className="app-field w-auto px-2"
             >
               <option value={10}>10 rows</option>
               <option value={25}>25 rows</option>
@@ -777,20 +781,22 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
 
           <div className="flex items-center gap-3">
             <span>
-              Page {currentPage} of {totalPages} ({filteredProducts.length} items)
+              Page {currentPage} of {totalPages}
             </span>
             <div className="flex items-center gap-1">
               <button
+                aria-label="Previous page"
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                 disabled={currentPage === 1}
-                className="p-1 rounded border border-border bg-control-muted hover:bg-card-hover disabled:opacity-40 text-secondary"
+                className="grid size-8 place-items-center rounded-md border border-border text-secondary hover:bg-card-hover disabled:opacity-40"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
               <button
+                aria-label="Next page"
                 onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                 disabled={currentPage === totalPages}
-                className="p-1 rounded border border-border bg-control-muted hover:bg-card-hover disabled:opacity-40 text-secondary"
+                className="grid size-8 place-items-center rounded-md border border-border text-secondary hover:bg-card-hover disabled:opacity-40"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -801,16 +807,18 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
 
       {/* Quick Stock Movement Modal */}
       {quickStockProduct && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay/75 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md rounded-2xl bg-card border border-border p-5 shadow-2xl text-secondary-strong">
-            <div className="flex items-center justify-between border-b border-border pb-3">
+        <WorkspaceDialog className="max-w-xl" titleId="inventory-stock-transaction" onClose={() => setQuickStockProduct(null)}>
+          <div className="min-w-0 p-4 sm:p-5">
+            <div className="flex items-start justify-between gap-2 border-b border-border pb-3">
               <div>
-                <h3 className="text-base font-semibold text-primary">Record Stock Transaction</h3>
+                <h2 id="inventory-stock-transaction" className="app-section-title">Record Stock Transaction</h2>
                 <p className="text-xs text-accent font-mono mt-0.5">{quickStockProduct.sku} • {quickStockProduct.name}</p>
               </div>
               <button
                 onClick={() => setQuickStockProduct(null)}
-                className="text-muted hover:text-primary p-1"
+                type="button"
+                aria-label="Close dialog"
+                className="app-icon-button"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -818,11 +826,12 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
 
             <form onSubmit={handleExecuteQuickStock} className="mt-4 space-y-4">
               <div>
-                <label className="block text-xs font-medium text-secondary mb-1">Transaction Type</label>
+                <label htmlFor="inventory-movement-type" className="block text-xs font-medium text-secondary mb-1">Transaction Type</label>
                 <select
+                  id="inventory-movement-type"
                   value={movementType}
                   onChange={(e) => setMovementType(e.target.value as MovementType)}
-                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-xs text-on-control"
+                  className="app-field w-full"
                 >
                   <option value="stock_in">Stock In (Receive shipment / Restock)</option>
                   <option value="stock_out">Stock Out (Dispatch / Issue equipment)</option>
@@ -834,86 +843,91 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
               </div>
 
               <div>
-                <div className="flex justify-between items-center mb-1">
-                  <label className="text-xs font-medium text-secondary">
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-1">
+                  <label htmlFor="inventory-movement-quantity" className="text-xs font-medium text-secondary">
                     {movementType === 'adjustment' ? 'Physical Count Quantity' : 'Quantity Units'}
                   </label>
                   <span className="text-[11px] text-muted">Current on hand: {quickStockProduct.quantity} {quickStockProduct.unit}</span>
                 </div>
                 <input
+                  id="inventory-movement-quantity"
                   type="number"
                   min={movementType === 'adjustment' ? 0 : 0.5}
                   step="0.5"
                   value={movementQty}
                   onChange={(e) => setMovementQty(Number(e.target.value))}
-                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-sm text-on-control font-mono"
+                  className="app-field w-full"
                   required
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-secondary mb-1">Reason / Notes</label>
+                <label htmlFor="inventory-movement-reason" className="block text-xs font-medium text-secondary mb-1">Reason / Notes</label>
                 <input
+                  id="inventory-movement-reason"
                   type="text"
                   placeholder="e.g. PO #2026-44, Sales dispatch, Cycle count"
                   value={movementReason}
                   onChange={(e) => setMovementReason(e.target.value)}
-                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-xs text-on-control"
+                  className="app-field w-full"
                   required
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-secondary mb-1">Reference Code (Optional)</label>
+                <label htmlFor="inventory-movement-reference" className="block text-xs font-medium text-secondary mb-1">Reference Code (Optional)</label>
                 <input
+                  id="inventory-movement-reference"
                   type="text"
                   placeholder="e.g. PO-8902 or REQ-99"
                   value={movementRef}
                   onChange={(e) => setMovementRef(e.target.value)}
-                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-xs text-on-control"
+                  className="app-field w-full"
                 />
               </div>
 
               {movementError && (
-                <div className="p-2.5 rounded-lg bg-danger-surface/40 border border-danger-border-subtle/60 text-xs text-danger-muted flex items-start gap-2">
+                <div role="alert" className="p-2.5 rounded-md bg-danger-surface/40 border border-danger-border-subtle/60 text-xs text-danger-muted flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
                   <span>{movementError}</span>
                 </div>
               )}
 
-              <div className="flex justify-end gap-2 pt-2 border-t border-border">
+              <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-3">
                 <button
                   type="button"
                   onClick={() => setQuickStockProduct(null)}
-                  className="px-4 py-2 rounded-lg bg-control hover:bg-control-hover text-xs text-secondary"
+                  className="app-button-secondary"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSavingMovement}
-                  className="px-4 py-2 rounded-lg bg-accent-action hover:bg-accent-action-hover text-xs font-semibold text-on-accent"
+                  className="app-button-primary"
                 >
                   {isSavingMovement ? 'Saving...' : 'Commit Ledger Movement'}
                 </button>
               </div>
             </form>
           </div>
-        </div>
+        </WorkspaceDialog>
       )}
 
       {/* CSV Import Modal */}
       {isImportOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay/75 backdrop-blur-xs p-4">
-          <div className="w-full max-w-xl rounded-2xl bg-card border border-border p-6 shadow-2xl text-secondary-strong">
-            <div className="flex items-center justify-between border-b border-border pb-3">
+        <WorkspaceDialog className="max-w-xl" titleId="inventory-csv-import" onClose={() => setIsImportOpen(false)}>
+          <div className="min-w-0 p-4 sm:p-5">
+            <div className="flex items-start justify-between gap-2 border-b border-border pb-3">
               <div className="flex items-center gap-2">
                 <FileSpreadsheet className="w-5 h-5 text-accent" />
-                <h3 className="text-base font-semibold text-primary">Import Inventory from CSV</h3>
+                <h2 id="inventory-csv-import" className="app-section-title">Import Inventory from CSV</h2>
               </div>
               <button
                 onClick={() => setIsImportOpen(false)}
-                className="text-muted hover:text-primary p-1"
+                type="button"
+                aria-label="Close dialog"
+                className="app-icon-button"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -925,7 +939,7 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
               </p>
 
               {/* Download template */}
-              <div className="flex items-center justify-between p-3 rounded-lg bg-panel-inset border border-border">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-panel-inset p-3">
                 <div>
                   <span className="font-semibold text-primary block">Standard Template</span>
                   <span className="text-muted text-[11px]">Includes SKU, Name, Barcode, Quantity, Cost</span>
@@ -933,22 +947,22 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                 <button
                   type="button"
                   onClick={downloadSampleTemplate}
-                  className="px-3 py-1.5 rounded-lg bg-control hover:bg-control-hover text-accent text-xs font-medium border border-border-strong"
+                  className="app-button-secondary"
                 >
                   Download Sample CSV
                 </button>
               </div>
 
               {/* File upload trigger */}
-              <div className="border-2 border-dashed border-border-strong hover:border-accent-border rounded-xl p-6 text-center transition">
+              <div className="rounded-md border border-dashed border-border-strong p-4 text-center focus-within:border-focus">
                 <Upload className="w-8 h-8 text-muted-subtle mx-auto mb-2" />
-                <label className="text-accent hover:underline font-semibold cursor-pointer block">
+                <label className="block cursor-pointer rounded-sm font-medium text-accent-muted hover:underline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-focus">
                   Select CSV File from Device
                   <input
                     type="file"
                     accept=".csv"
                     onChange={handleCSVUpload}
-                    className="hidden"
+                    className="sr-only"
                   />
                 </label>
                 <span className="text-[11px] text-muted mt-1 block">UTF-8 encoded .csv files</span>
@@ -988,7 +1002,7 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
               )}
 
               {importSuccessMessage && (
-                <div className="p-3 rounded-lg bg-success-surface/40 border border-success-border-muted text-success-muted flex items-center gap-2">
+                <div role="status" className="p-3 rounded-md bg-success-surface/40 border border-success-border-muted text-success-muted flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-success shrink-0" />
                   <span>{importSuccessMessage}</span>
                 </div>
@@ -998,7 +1012,7 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                 <button
                   type="button"
                   onClick={() => setIsImportOpen(false)}
-                  className="px-4 py-2 rounded-lg bg-control hover:bg-control-hover text-xs text-secondary"
+                  className="app-button-secondary"
                 >
                   Cancel
                 </button>
@@ -1006,14 +1020,14 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                   type="button"
                   disabled={!importPreview || importPreview.validCount === 0}
                   onClick={handleConfirmImport}
-                  className="px-4 py-2 rounded-lg bg-accent-action hover:bg-accent-action-hover disabled:opacity-50 text-xs font-semibold text-on-accent transition"
+                  className="app-button-primary"
                 >
                   Confirm & Process Import
                 </button>
               </div>
             </div>
           </div>
-        </div>
+        </WorkspaceDialog>
       )}
     </div>
   );

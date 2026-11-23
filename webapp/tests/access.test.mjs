@@ -25,6 +25,7 @@ const { DashboardLayout } = await load('../src/components/layout/DashboardLayout
   '@/components/pwa/OfflineBanner': componentStub,
 });
 const { UsersPage } = await load('../src/pages/dashboard/UsersPage.tsx', {
+  '@/components/layout/WorkspaceDialog': componentStub,
   '@/lib/store/inventoryStore': storeStub,
   '@/lib/supabase/adminUsers': { adminUsers() { throw new Error('Unauthorized directory request'); } },
 });

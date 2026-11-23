@@ -27,6 +27,7 @@ function hookHost(seed = {}) {
       return [state[index], value => { state[index] = typeof value === 'function' ? value(state[index]) : value; }];
     },
     useRef(initial) { return refs[refIndex++] ??= { current: initial }; },
+    useId() { return 'test-product-form'; },
     useEffect() {}, useCallback(callback) { return callback; },
   };
   return { hooks, state, render(Component, props) { stateIndex = 0; refIndex = 0; return Component(props); } };
@@ -176,7 +177,11 @@ for (const [page, kind] of [['CategoriesPage', 'category'], ['LocationsPage', 'l
     const host = hookHost({ 0: false, 1: true, 2: null, 3: 'Paper', 4: kind === 'category' ? 'Dry' : 'PAPER' });
     const store = { categories: [], locations: [], products: [], currentUser: { role: 'admin' }, hasPermission: () => true,
       addCategory: () => pending, addLocation: () => pending };
-    const exports = await compile(`../src/pages/dashboard/${page}.tsx`, { react: host.hooks, '@/lib/store/inventoryStore': { useInventoryStore: () => store } });
+    const exports = await compile(`../src/pages/dashboard/${page}.tsx`, {
+      react: host.hooks,
+      '@/lib/store/inventoryStore': { useInventoryStore: () => store },
+      '@/components/layout/WorkspaceDialog': { WorkspaceDialog: ({ children }) => children },
+    });
     const render = () => host.render(exports[page], { onNavigate() {} });
     const promise = findForm(render()).props.onSubmit({ preventDefault() {} });
     assert.equal(host.state[1], true, 'Keep modal open while the request is pending');

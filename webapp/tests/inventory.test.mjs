@@ -12,12 +12,24 @@ const bundle = await transform(source.replace(
   "import { useInventoryStore } from '@/lib/store/inventoryStore';",
   'const useInventoryStore = () => globalThis.__inventoryTestStore;',
 ), { loader: 'tsx', format: 'cjs', jsx: 'transform' });
-const helperSource = await readFile(new URL('../src/lib/supabase/inventoryPersistence.ts', import.meta.url), 'utf8');
-const helperBundle = await transform(helperSource, { loader: 'ts', format: 'cjs' });
-const helperModule = { exports: {} };
-new Function('module', 'exports', helperBundle.code)(helperModule, helperModule.exports);
+const require = createRequire(import.meta.url);
+
+async function compileDependency(path, loader) {
+  const source = await readFile(new URL(path, import.meta.url), 'utf8');
+  const { code } = await transform(source, { loader, format: 'cjs', jsx: 'transform' });
+  const module = { exports: {} };
+  new Function('require', 'module', 'exports', code)(require, module, module.exports);
+  return module.exports;
+}
+
+const dependencies = {
+  '@/lib/supabase/inventoryPersistence': await compileDependency('../src/lib/supabase/inventoryPersistence.ts', 'ts'),
+  '@/components/layout/WorkspaceDialog': await compileDependency('../src/components/layout/WorkspaceDialog.tsx', 'tsx'),
+};
 const module = { exports: {} };
-new Function('require', 'module', 'exports', bundle.code)((name) => name === '@/lib/supabase/inventoryPersistence' ? helperModule.exports : createRequire(import.meta.url)(name), module, module.exports);
+new Function('require', 'module', 'exports', bundle.code)(
+  (name) => dependencies[name] ?? require(name), module, module.exports,
+);
 const { InventoryListPage } = module.exports;
 
 const product = {

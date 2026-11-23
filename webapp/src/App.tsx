@@ -44,7 +44,7 @@ export default function App() {
   const navigate = (to: string) => {
     window.history.pushState({}, '', to);
     setCurrentPath(to);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
   // Route matching

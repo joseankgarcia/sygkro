@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { WorkspaceDialog } from '@/components/layout/WorkspaceDialog';
 import {
   GitCompareArrows,
   Plus,
@@ -82,18 +83,18 @@ export const TransfersPage: React.FC<TransfersPageProps> = ({ onNavigate }) => {
     <div className="space-y-5 text-xs">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-2 border-b border-border">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-primary tracking-tight">
+          <h1 className="app-page-title">
             Warehouse Transfers
           </h1>
-          <p className="text-muted mt-0.5">
+          <p className="app-page-description">
             Manage stock dispatches and receipts between distributed facilities
           </p>
         </div>
 
         {hasPermission('inventory.transfer') && (
           <button
-            onClick={() => setModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent-action hover:bg-accent-action-hover text-on-accent font-medium transition cursor-pointer"
+            onClick={(event) => { event.currentTarget.focus(); setModalOpen(true); }}
+            className="app-button-primary"
           >
             <Plus className="w-4 h-4" />
             <span>Initiate Transfer</span>
@@ -102,9 +103,9 @@ export const TransfersPage: React.FC<TransfersPageProps> = ({ onNavigate }) => {
       </div>
 
       {/* Transfers List */}
-      <div className="rounded-xl bg-card border border-border overflow-hidden shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+      <div className="app-panel overflow-hidden shadow-xs">
+        <div className="app-scroll-region overflow-x-auto" role="region" aria-label="Inventory transfers table" tabIndex={0}>
+          <table className="app-table min-w-max w-full">
             <thead>
               <tr className="border-b border-border bg-panel-inset/70 text-muted font-medium">
                 <th className="p-3">Transfer Code</th>
@@ -195,115 +196,118 @@ export const TransfersPage: React.FC<TransfersPageProps> = ({ onNavigate }) => {
                 })
               )}
             </tbody>
+
           </table>
         </div>
       </div>
 
       {/* Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay/75 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md rounded-2xl bg-card border border-border p-5 shadow-2xl text-secondary-strong">
-            <div className="flex items-center justify-between border-b border-border pb-3">
-              <h3 className="text-base font-semibold text-primary">Initiate Stock Transfer</h3>
-              <button onClick={() => setModalOpen(false)} className="text-muted hover:text-primary p-1">
-                <X className="w-4 h-4" />
-              </button>
+        <WorkspaceDialog titleId="transfer-editor-title" onClose={() => setModalOpen(false)} className="max-w-md p-4 sm:p-5">
+          <div className="flex items-center justify-between border-b border-border pb-3">
+            <h2 id="transfer-editor-title" className="app-section-title">Initiate Stock Transfer</h2>
+            <button onClick={() => setModalOpen(false)} type="button" aria-label="Close dialog" className="app-icon-button">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <form onSubmit={handleCreate} className="mt-4 space-y-4">
+            <div>
+              <label htmlFor="order-select-product" className="block font-medium text-secondary mb-1">Select Product</label>
+              <select
+                id="order-select-product"
+                value={selectedProduct}
+                onChange={(e) => {
+                  setSelectedProduct(e.target.value);
+                  const prod = resolveProduct(products, e.target.value);
+                  if (prod && prod.location_id) {
+                    setSourceLoc(prod.location_id);
+                  }
+                }}
+                className="app-field w-full"
+                required
+              >
+                <option value="">Select Inventory SKU...</option>
+                {products.map((p) => (
+                  <option key={positionKey(p)} value={positionKey(p)}>
+                    {p.sku} - {p.name} ({p.quantity} {p.unit} available)
+                  </option>
+                ))}
+              </select>
             </div>
 
-            <form onSubmit={handleCreate} className="mt-4 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block font-medium text-secondary mb-1">Select Product</label>
+                <label htmlFor="order-origin-location" className="block font-medium text-secondary mb-1">Origin Location</label>
                 <select
-                  value={selectedProduct}
-                  onChange={(e) => {
-                    setSelectedProduct(e.target.value);
-                    const prod = resolveProduct(products, e.target.value);
-                    if (prod && prod.location_id) {
-                      setSourceLoc(prod.location_id);
-                    }
-                  }}
-                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control"
+                  id="order-origin-location"
+                  value={sourceLoc}
+                  onChange={(e) => setSourceLoc(e.target.value)}
+                  className="app-field w-full"
                   required
                 >
-                  <option value="">Select Inventory SKU...</option>
-                  {products.map((p) => (
-                    <option key={positionKey(p)} value={positionKey(p)}>
-                      {p.sku} - {p.name} ({p.quantity} {p.unit} available)
-                    </option>
+                  <option value="">Origin...</option>
+                  {locations.map((l) => (
+                    <option key={l.id} value={l.id}>{l.code}</option>
                   ))}
                 </select>
               </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-medium text-secondary mb-1">Origin Location</label>
-                  <select
-                    value={sourceLoc}
-                    onChange={(e) => setSourceLoc(e.target.value)}
-                    className="w-full rounded-lg bg-control border border-border-strong px-2.5 py-2 text-on-control"
-                    required
-                  >
-                    <option value="">Origin...</option>
-                    {locations.map((l) => (
-                      <option key={l.id} value={l.id}>{l.code}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-medium text-secondary mb-1">Destination Location</label>
-                  <select
-                    value={destLoc}
-                    onChange={(e) => setDestLoc(e.target.value)}
-                    className="w-full rounded-lg bg-control border border-border-strong px-2.5 py-2 text-on-control"
-                    required
-                  >
-                    <option value="">Destination...</option>
-                    {locations.filter((l) => l.id !== sourceLoc).map((l) => (
-                      <option key={l.id} value={l.id}>{l.code}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
               <div>
-                <label className="block font-medium text-secondary mb-1">Transfer Units</label>
-                <input
-                  type="number"
-                  min={0.001}
-                  step="0.5"
-                  value={qty}
-                  onChange={(e) => setQty(Number(e.target.value))}
-                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control font-mono"
+                <label htmlFor="order-destination-location" className="block font-medium text-secondary mb-1">Destination Location</label>
+                <select
+                  id="order-destination-location"
+                  value={destLoc}
+                  onChange={(e) => setDestLoc(e.target.value)}
+                  className="app-field w-full"
                   required
-                />
-              </div>
-
-              {error && (
-                <div className="p-2.5 rounded-lg bg-danger-surface/40 border border-danger-border-subtle/60 text-danger-muted flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
-                  <span>{error}</span>
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-border">
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 rounded-lg bg-control text-secondary"
                 >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSaving}
-                  className="px-4 py-2 rounded-lg bg-accent-action hover:bg-accent-action-hover font-semibold text-on-accent"
-                >
-                  {isSaving ? 'Saving...' : 'Dispatch Transfer'}
-                </button>
+                  <option value="">Destination...</option>
+                  {locations.filter((l) => l.id !== sourceLoc).map((l) => (
+                    <option key={l.id} value={l.id}>{l.code}</option>
+                  ))}
+                </select>
               </div>
-            </form>
-          </div>
-        </div>
+            </div>
+
+            <div>
+              <label htmlFor="order-transfer-units" className="block font-medium text-secondary mb-1">Transfer Units</label>
+              <input
+                id="order-transfer-units"
+                type="number"
+                min={0.001}
+                step="0.5"
+                value={qty}
+                onChange={(e) => setQty(Number(e.target.value))}
+                className="app-field w-full font-mono"
+                required
+              />
+            </div>
+
+            {error && (
+              <div role="alert" className="p-2.5 rounded-lg bg-danger-surface/40 border border-danger-border-subtle/60 text-danger-muted flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-border">
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="app-button-secondary"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSaving}
+                className="app-button-primary"
+              >
+                {isSaving ? 'Saving...' : 'Dispatch Transfer'}
+              </button>
+            </div>
+          </form>
+        </WorkspaceDialog>
       )}
     </div>
   );
