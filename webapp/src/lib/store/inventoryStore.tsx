@@ -14,6 +14,8 @@ import {
 } from '@/types/inventory';
 import { inventoryWriter, resolveProduct, databaseMessage, type SaveResult } from '@/lib/supabase/inventoryPersistence';
 import { getSupabaseClient, isSupabaseConfigured, supabaseConfigurationError } from '@/lib/supabase/client';
+import { parseCSVRecords } from '@/lib/validation/csv';
+import { productSchema } from '@/lib/validation/schemas';
 
 interface InventoryStoreContextType {
   // State
@@ -86,11 +88,12 @@ interface InventoryStoreContextType {
   updateOrganization: (data: Partial<Organization>) => void;
 
   exportToCSV: (filteredProducts?: Product[]) => void;
-  importFromCSV: (csvContent: string) => {
+  importFromCSV: (csvContent: string) => Promise<{
     success: boolean;
     importedCount: number;
+    updatedCount: number;
     errors: string[];
-  };
+  }>;
   resetToDemoData: () => void;
   resetToSeedData: () => void;
 }
@@ -789,23 +792,177 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
     [enrichedProducts, categories, locations]
   );
 
-  /*
-   * Keep the current function signature so existing pages compile, but do not
-   * silently import inventory into browser-only state. Real imports must go
-   * through the Supabase product + inventory event workflow.
-   */
-  const importFromCSV = useCallback(
-    (_csvContent: string) => {
-      return {
-        success: false,
-        importedCount: 0,
-        errors: [
-          'CSV import is disabled until it is connected to the Supabase product and inventory event workflow.',
-        ],
-      };
-    },
-    []
-  );
+  const importFromCSV = useCallback(async (csvContent: string) => {
+    const errors: string[] = [];
+    const parsed = parseCSVRecords(csvContent);
+    if (parsed.error) return { success: false, importedCount: 0, updatedCount: 0, errors: [parsed.error] };
+    if (parsed.rows.length < 2) {
+      return { success: false, importedCount: 0, updatedCount: 0, errors: ['CSV must include a header row and at least one product row.'] };
+    }
+
+    const headerRow = parsed.rows[0].map((header) => header.trim().toLowerCase());
+    const duplicateHeaders = headerRow.filter((header, index) => header && headerRow.indexOf(header) !== index);
+    if (duplicateHeaders.length > 0) {
+      return { success: false, importedCount: 0, updatedCount: 0, errors: [`Duplicate CSV header(s): ${[...new Set(duplicateHeaders)].join(', ')}.`] };
+    }
+
+    const skuIndex = headerRow.indexOf('sku');
+    const nameIndex = headerRow.indexOf('product name') >= 0 ? headerRow.indexOf('product name') : headerRow.indexOf('name');
+    if (skuIndex < 0 || nameIndex < 0) {
+      const missing = [
+        ...(skuIndex < 0 ? ['"SKU"'] : []),
+        ...(nameIndex < 0 ? ['"Product Name"'] : []),
+      ];
+      return { success: false, importedCount: 0, updatedCount: 0, errors: [`Missing required CSV header(s): ${missing.join(' and ')}.`] };
+    }
+
+    const column = (name: string) => headerRow.indexOf(name.toLowerCase());
+    const readCell = (row: string[], index: number) => index < 0 ? '' : (row[index] ?? '').trim();
+    const dataRows = parsed.rows.slice(1);
+    const lastRowBySku = new Map<string, number>();
+    dataRows.forEach((row, index) => {
+      const sku = readCell(row, skuIndex).toUpperCase();
+      if (sku) lastRowBySku.set(sku, index);
+    });
+    const importedProducts: Array<{ rowNumber: number; product: Partial<Product>; original?: Product }> = [];
+
+    const parseAmount = (value: string, label: string, decimals: number, fallback = 0) => {
+      if (!value) return fallback;
+      if (!/^\d+(?:\.\d+)?$/.test(value)) {
+        if (label === 'Quantity') {
+          throw new Error(`Quantity "${value}" must be a number only; put the unit in the separate Unit column (for example, Quantity 50 and Unit Cases).`);
+        }
+        throw new Error(`${label} "${value}" must be a nonnegative number.`);
+      }
+      const amount = Number(value);
+      if (!Number.isFinite(amount) || Number(amount.toFixed(decimals)) !== amount) {
+        throw new Error(`${label} supports at most ${decimals} decimal places.`);
+      }
+      if (label === 'Quantity' && amount > 999999999.999) {
+        throw new Error('Quantity exceeds the maximum of 999999999.999.');
+      }
+      return amount;
+    };
+
+    for (const [index, row] of dataRows.entries()) {
+      const rowNumber = index + 2;
+      const sku = readCell(row, skuIndex).toUpperCase();
+      if (sku && lastRowBySku.get(sku) !== index) continue;
+      if (row.length !== headerRow.length) {
+        errors.push(`Row ${rowNumber}: expected ${headerRow.length} columns but found ${row.length}.`);
+        continue;
+      }
+
+      const name = readCell(row, nameIndex);
+      if (!sku) {
+        errors.push(`Row ${rowNumber}: SKU is required.`);
+        continue;
+      }
+
+      try {
+        const existingPositions = products.filter((product) => product.sku.trim().toUpperCase() === sku);
+        const locationValue = readCell(row, column('location'));
+        const location = locationValue
+          ? locations.find((item) => item.code.toLowerCase() === locationValue.toLowerCase() || item.name.toLowerCase() === locationValue.toLowerCase())
+          : undefined;
+        if (locationValue && !location) throw new Error(`Location "${locationValue}" was not found; use an existing location code or name.`);
+        if (existingPositions.length > 0 && !location) {
+          throw new Error('An existing SKU must include its Location so the correct inventory position can be updated.');
+        }
+        const unitValue = readCell(row, column('unit'));
+        let original: Product | undefined;
+        if (existingPositions.length > 0) {
+          const matchingPositions = existingPositions.filter((product) =>
+            product.location_id === location?.id &&
+            (!unitValue || product.unit.toLowerCase() === unitValue.toLowerCase())
+          );
+          if (matchingPositions.length !== 1) {
+            throw new Error(`SKU "${sku}" does not identify exactly one inventory position at "${locationValue}"${unitValue ? ` with unit "${unitValue}"` : ''}; check the Location and Unit columns.`);
+          }
+          original = matchingPositions[0];
+        }
+
+        const quantityValue = readCell(row, column('quantity'));
+        const quantity = quantityValue
+          ? parseAmount(quantityValue, 'Quantity', 3)
+          : original?.quantity ?? 0;
+        if (quantity > 0 && !location) throw new Error('A location is required when importing a positive initial quantity.');
+        const costValue = readCell(row, column('cost'));
+        const sellingPriceValue = readCell(row, column('selling price'));
+        const cost = costValue ? parseAmount(costValue, 'Cost', 2) : original?.cost ?? 0;
+        const sellingPrice = sellingPriceValue ? parseAmount(sellingPriceValue, 'Selling Price', 2) : original?.selling_price ?? 0;
+
+        const categoryValue = readCell(row, column('category'));
+        const category = categoryValue
+          ? categories.find((item) => item.name.toLowerCase() === categoryValue.toLowerCase())
+          : undefined;
+        if (categoryValue && !category) throw new Error(`Category "${categoryValue}" was not found.`);
+
+        const barcodeValue = readCell(row, column('barcode'));
+        const product: Partial<Product> = original ? {
+          ...original,
+          sku,
+          name,
+          barcode: barcodeValue || original.barcode || '',
+          category_id: category?.id || original.category_id || '',
+          quantity,
+          cost,
+          selling_price: sellingPrice,
+        } : {
+          sku,
+          name,
+          barcode: barcodeValue,
+          category_id: category?.id || '',
+          location_id: location?.id || '',
+          quantity,
+          unit: unitValue || 'units',
+          cost,
+          selling_price: sellingPrice,
+          reorder_level: 0,
+          reorder_quantity: 1,
+          status: 'active' as const,
+        };
+        const validation = original
+          ? productSchema.pick({ sku: true, name: true }).safeParse(product)
+          : productSchema.safeParse(product);
+        if (!validation.success) {
+          throw new Error(validation.error.issues.map((issue) => issue.message).join(' '));
+        }
+        importedProducts.push({ rowNumber, product, original });
+      } catch (error) {
+        errors.push(`Row ${rowNumber}: ${error instanceof Error ? error.message : 'Invalid product data.'}`);
+      }
+    }
+
+    if (importedProducts.length === 0) {
+      return { success: false, importedCount: 0, updatedCount: 0, errors: errors.length ? errors : ['No products were found to import.'] };
+    }
+
+    let importedCount = 0;
+    let updatedCount = 0;
+    const result = await write('products.write', async (writer) => {
+      for (const { rowNumber, product, original } of importedProducts) {
+        const saved = await writer.saveProduct(product, original, false);
+        if (!saved.success) errors.push(`Row ${rowNumber}: ${saved.error || 'Product could not be saved.'}`);
+        else if (original) updatedCount += 1;
+        else importedCount += 1;
+      }
+
+      let warning: string | undefined;
+      if (importedCount + updatedCount > 0) {
+        try {
+          await loadSupabaseData(true);
+        } catch (error) {
+          warning = `Processed ${importedCount + updatedCount} product(s), but inventory could not be refreshed. Reload before making further changes. ${databaseMessage(error)}`;
+        }
+      }
+      return { success: true, warning };
+    });
+
+    if (!result.success) errors.push(result.error || 'CSV import failed.');
+    if (result.warning) errors.push(result.warning);
+    return { success: result.success && errors.length === 0, importedCount, updatedCount, errors };
+  }, [products, categories, locations, loadSupabaseData, write]);
 
   /*
    * Demo resets are intentionally disabled. This prevents INITIAL_PRODUCTS,

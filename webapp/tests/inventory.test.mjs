@@ -16,8 +16,16 @@ const helperSource = await readFile(new URL('../src/lib/supabase/inventoryPersis
 const helperBundle = await transform(helperSource, { loader: 'ts', format: 'cjs' });
 const helperModule = { exports: {} };
 new Function('module', 'exports', helperBundle.code)(helperModule, helperModule.exports);
+const csvSource = await readFile(new URL('../src/lib/validation/csv.ts', import.meta.url), 'utf8');
+const csvBundle = await transform(csvSource, { loader: 'ts', format: 'cjs' });
+const csvModule = { exports: {} };
+new Function('module', 'exports', csvBundle.code)(csvModule, csvModule.exports);
 const module = { exports: {} };
-new Function('require', 'module', 'exports', bundle.code)((name) => name === '@/lib/supabase/inventoryPersistence' ? helperModule.exports : createRequire(import.meta.url)(name), module, module.exports);
+new Function('require', 'module', 'exports', bundle.code)((name) => {
+  if (name === '@/lib/supabase/inventoryPersistence') return helperModule.exports;
+  if (name === '@/lib/validation/csv') return csvModule.exports;
+  return createRequire(import.meta.url)(name);
+}, module, module.exports);
 const { InventoryListPage } = module.exports;
 
 const product = {
