@@ -198,3 +198,5 @@ InventoryListPage, TransfersPage, LocationsPage, CategoriesPage,
 DashboardOverviewPage and StockMovementsPage; components DashboardLayout,
 SidebarHeaderControls and GlobalSearchModal. Frontend modifications are limited
 to the handlers, state, calculations and bindings described above.
+
+For the current ledger write RPCs, audit fields and rollout steps, see [WBS 3.6 inventory ledger audit](inventory-ledger-audit.md).

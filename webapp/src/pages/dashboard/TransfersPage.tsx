@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import { submissionId } from './inventoryAuditFields';
+import React, { useRef, useState } from 'react';
 import {
   GitCompareArrows,
   Plus,
@@ -35,34 +36,44 @@ export const TransfersPage: React.FC<TransfersPageProps> = ({ onNavigate }) => {
   const [destLoc, setDestLoc] = useState('');
   const [qty, setQty] = useState(1);
   const [error, setError] = useState<string | null>(null);
+  const pendingTransfer = useRef<{ payload: string; id: string } | null>(null);
+  const savingTransfer = useRef(false);
   const [isSaving, setIsSaving] = useState(false);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingTransfer.current) return;
     setError(null);
-    setIsSaving(true);
 
     const position = resolveProduct(products, selectedProduct);
-    if (!position?.location_id || position.uom_id == null) { setError('Select an exact inventory position.'); setIsSaving(false); return; }
-    const res = await initiateTransfer({
+    if (!position?.location_id || position.uom_id == null) { setError('Select an exact inventory position.'); return; }
+    savingTransfer.current = true;
+    setIsSaving(true);
+    const data = {
       product_id: position.id,
       uom_id: position.uom_id,
       source_location_id: sourceLoc,
       destination_location_id: destLoc,
       quantity: qty,
-    });
+    };
+    try {
+      const res = await initiateTransfer({ ...data, request_id: submissionId(pendingTransfer, data) });
 
-    if (res.success) {
-      if (res.warning) alert(res.warning);
-      setModalOpen(false);
-      setSelectedProduct('');
-      setSourceLoc('');
-      setDestLoc('');
-      setQty(1);
-    } else {
-      setError(res.error || 'Failed to initiate transfer');
+      if (res.success) {
+        if (res.warning) alert(res.warning);
+        setModalOpen(false);
+        setSelectedProduct('');
+        setSourceLoc('');
+        setDestLoc('');
+        setQty(1);
+        pendingTransfer.current = null;
+      } else {
+        setError(res.error || 'Failed to initiate transfer');
+      }
+    } finally {
+      savingTransfer.current = false;
+      setIsSaving(false);
     }
-    setIsSaving(false);
   };
 
   const getStatusBadge = (status: string) => {

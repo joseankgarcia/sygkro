@@ -1,3 +1,4 @@
+import { inventoryMovementLabel } from './inventoryAuditFields';
 import { positionKey } from '@/lib/supabase/inventoryPersistence';
 import React, { useMemo } from 'react';
 import {
@@ -319,7 +320,8 @@ export const DashboardOverviewPage: React.FC<DashboardOverviewPageProps> = ({ on
         <div className="divide-y divide-border/80">
           {movements.slice(0, 5).map((m) => {
             const product = products.find((p) => p.id === m.product_id && p.location_id === m.location_id && p.uom_id === m.uom_id);
-            const isPositive = m.movement_type === 'stock_in' || m.movement_type === 'return';
+            const delta = m.quantity_delta ?? m.quantity_after - m.quantity_before;
+            const isPositive = delta > 0;
             return (
               <div key={m.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
                 <div className="flex items-center gap-3">
@@ -330,19 +332,19 @@ export const DashboardOverviewPage: React.FC<DashboardOverviewPageProps> = ({ on
                         : 'bg-warning-fill/15 text-warning'
                     }`}
                   >
-                    {isPositive ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownRight className="w-4 h-4" />}
+                    {delta === 0 ? null : isPositive ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownRight className="w-4 h-4" />}
                   </div>
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="font-semibold text-secondary-strong">
-                        {product ? product.sku : 'Product'}
+                        {m.product_sku ?? product?.sku ?? 'Product'}
                       </span>
                       <span className="text-muted truncate max-w-xs sm:max-w-md">
-                        {product?.name || m.reason}
+                        {m.product_name ?? product?.name ?? 'Unavailable product'}
                       </span>
                     </div>
                     <div className="text-[11px] text-muted flex items-center gap-2 mt-0.5">
-                      <span className="capitalize">{m.movement_type.replace('_', ' ')}</span>
+                      <span className="capitalize">{inventoryMovementLabel(m)}</span>
                       <span>•</span>
                       <span>{m.reason}</span>
                       {m.performer_name && (
@@ -358,10 +360,10 @@ export const DashboardOverviewPage: React.FC<DashboardOverviewPageProps> = ({ on
                 <div className="text-right shrink-0">
                   <span
                     className={`font-mono font-bold text-xs ${
-                      isPositive ? 'text-success' : 'text-warning'
+                      delta === 0 ? 'text-muted' : isPositive ? 'text-success' : 'text-warning'
                     }`}
                   >
-                    {isPositive ? `+${m.quantity}` : `-${m.quantity}`}
+                    {isPositive ? '+' + delta : delta}
                   </span>
                   <div className="text-[10px] text-muted">
                     {m.quantity_before} → {m.quantity_after}

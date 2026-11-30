@@ -86,7 +86,7 @@ BEGIN
   END IF;
   -- Simulate inventory recovery after claim but before preparation.
   INSERT INTO public.inventory_events(product_id,location_id,uom_id,event_type,quantity_delta)
-    VALUES (product_uuid,location_uuid,unit_id,'RECEIPT',20);
+    VALUES (product_uuid,location_uuid,unit_id,'RECEIVE',20);
   frozen := jsonb_build_object('to',jsonb_build_array(manager_email),'template',jsonb_build_object(
     'slug','inventory-shortage-alert','parameters',jsonb_build_object('manager_name','Manager','dashboard_url','',
     'out_of_stock_items','[]'::jsonb,'low_stock_items','[]'::jsonb,'total_shortages',2)))::text;
@@ -197,7 +197,7 @@ BEGIN
     RAISE EXCEPTION 'A batch member must not be sent separately';
   END IF;
   INSERT INTO public.inventory_events(product_id,location_id,uom_id,event_type,quantity_delta)
-    SELECT il.product_id,il.location_id,il.uom_id,'RECEIPT',20
+    SELECT il.product_id,il.location_id,il.uom_id,'RECEIVE',20
     FROM public.shortage_notifications n JOIN public.shortage_episodes e USING(episode_id)
     JOIN public.inventory_levels il USING(inventory_level_id)
     WHERE n.notification_id = job_id OR n.batch_leader_id = job_id;

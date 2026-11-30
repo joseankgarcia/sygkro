@@ -3,6 +3,7 @@ export type Role = 'admin' | 'manager' | 'server' | 'staff' | 'viewer' | 'guest'
 export type ProductStatus = 'active' | 'archived' | 'discontinued';
 
 export type MovementType =
+  | 'initial'
   | 'stock_in'
   | 'stock_out'
   | 'adjustment'
@@ -96,12 +97,14 @@ export interface Product {
   updated_by?: string;
   created_at: string;
   updated_at: string;
-  
+
   // Joined relation fields for ease of display
   category?: Category;
   supplier?: Supplier;
   location?: Location;
 }
+
+export type InventoryReferenceType = 'initial' | 'adjustment' | 'purchase_order' | 'transfer' | 'other';
 
 export interface InventoryMovement {
   id: string;
@@ -109,6 +112,11 @@ export interface InventoryMovement {
   product_id: string;
   uom_id?: number;
   quantity_delta?: number;
+  product_name?: string;
+  product_name_is_current?: boolean;
+  product_sku?: string;
+  initials?: string;
+  reference_type?: InventoryReferenceType;
   location_id?: string;
   movement_type: MovementType;
   quantity: number;

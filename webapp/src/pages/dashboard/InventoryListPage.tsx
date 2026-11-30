@@ -1,4 +1,5 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import { InventoryAuditFields, normalizeInitials, reasonLimit, referenceLimit, submissionId } from './inventoryAuditFields';
+import React, { useRef, useState, useMemo, useEffect } from 'react';
 import {
   Package,
   Plus,
@@ -80,6 +81,11 @@ export const InventoryListPage: React.FC<InventoryListPageProps> = ({
   const [movementType, setMovementType] = useState<MovementType>('stock_in');
   const [movementQty, setMovementQty] = useState<number>(10);
   const [movementReason, setMovementReason] = useState('');
+  const [initials, setInitials] = useState('');
+  const [isPurchaseOrder, setIsPurchaseOrder] = useState(false);
+  const [auditAttempted, setAuditAttempted] = useState(false);
+  const pendingStock = useRef<{ payload: string; id: string } | null>(null);
+  const savingStock = useRef(false);
   const [movementRef, setMovementRef] = useState('');
   const [movementError, setMovementError] = useState<string | null>(null);
   const [isSavingMovement, setIsSavingMovement] = useState(false);
@@ -218,29 +224,49 @@ export const InventoryListPage: React.FC<InventoryListPageProps> = ({
 
   const handleExecuteQuickStock = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!quickStockProduct) return;
+    if (savingStock.current || !quickStockProduct) return;
     setMovementError(null);
+    setAuditAttempted(true);
+    const adjustment = movementType === 'adjustment';
+    if (adjustment && (!movementReason.trim() || !normalizeInitials(initials))) return;
+    const purchaseOrder = movementType === 'stock_in' && isPurchaseOrder;
+    if (purchaseOrder && !movementRef.trim()) {
+      setMovementError('Enter the PO number.');
+      return;
+    }
+    savingStock.current = true;
     setIsSavingMovement(true);
 
-    const res = await recordMovement({
+    const data = {
       product_id: quickStockProduct.id,
       location_id: quickStockProduct.location_id!,
       uom_id: quickStockProduct.uom_id!,
       movement_type: movementType,
       quantity: movementQty,
-      reason: movementReason || `${movementType.replace('_', ' ')} recorded via quick inventory modal`,
-      reference: movementRef || undefined,
-    });
+      reason: movementReason.trim(),
+      reference: movementRef.trim() || undefined,
+      reference_type: purchaseOrder ? 'purchase_order' as const : undefined,
+      initials: adjustment ? normalizeInitials(initials) : undefined,
+    };
+    try {
+      const res = await recordMovement({ ...data, request_id: submissionId(pendingStock, data) });
 
-    if (res.success) {
-      if (res.warning) alert(res.warning);
-      setQuickStockProduct(null);
-      setMovementReason('');
-      setMovementRef('');
-    } else {
-      setMovementError(res.error || 'Failed to record movement');
+      if (res.success) {
+        if (res.warning) alert(res.warning);
+        setQuickStockProduct(null);
+        setMovementReason('');
+        setMovementRef('');
+        setInitials('');
+        setIsPurchaseOrder(false);
+        setAuditAttempted(false);
+        pendingStock.current = null;
+      } else {
+        setMovementError(res.error || 'Failed to record movement');
+      }
+    } finally {
+      savingStock.current = false;
+      setIsSavingMovement(false);
     }
-    setIsSavingMovement(false);
   };
 
   // CSV Import handlers
@@ -809,7 +835,7 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                 <p className="text-xs text-accent font-mono mt-0.5">{quickStockProduct.sku} • {quickStockProduct.name}</p>
               </div>
               <button
-                onClick={() => setQuickStockProduct(null)}
+                onClick={() => setQuickStockProduct(null)} disabled={isSavingMovement}
                 className="text-muted hover:text-primary p-1"
               >
                 <X className="w-4 h-4" />
@@ -821,7 +847,10 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                 <label className="block text-xs font-medium text-secondary mb-1">Transaction Type</label>
                 <select
                   value={movementType}
-                  onChange={(e) => setMovementType(e.target.value as MovementType)}
+                  onChange={e => {
+                    setMovementType(e.target.value as MovementType);
+                    setIsPurchaseOrder(false);
+                  }}
                   className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-xs text-on-control"
                 >
                   <option value="stock_in">Stock In (Receive shipment / Restock)</option>
@@ -842,8 +871,8 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                 </div>
                 <input
                   type="number"
-                  min={movementType === 'adjustment' ? 0 : 0.5}
-                  step="0.5"
+                  min={movementType === 'adjustment' ? 0 : 0.001}
+                  step="0.001"
                   value={movementQty}
                   onChange={(e) => setMovementQty(Number(e.target.value))}
                   className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-sm text-on-control font-mono"
@@ -851,31 +880,33 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                 />
               </div>
 
+              {movementType === 'adjustment' ? (
+                <InventoryAuditFields prefix="movement-audit" adjustment reason={movementReason} setReason={setMovementReason}
+                  initials={initials} setInitials={setInitials} attempted={auditAttempted} />
+              ) : (
+                <div>
+                  <label htmlFor="movement-notes" className="block font-medium text-secondary mb-1">Notes (optional)</label>
+                  <input id="movement-notes" value={movementReason} onChange={e => setMovementReason(e.target.value)} maxLength={reasonLimit}
+                    className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control focus:border-focus" />
+                </div>
+              )}
+              {movementType === 'stock_in' && (
+                <label className="flex items-center gap-2 text-secondary">
+                  <input type="checkbox" checked={isPurchaseOrder} onChange={e => setIsPurchaseOrder(e.target.checked)} />
+                  Receive against a PO (Purchase Order)
+                </label>
+              )}
               <div>
-                <label className="block text-xs font-medium text-secondary mb-1">Reason / Notes</label>
-                <input
-                  type="text"
-                  placeholder="e.g. PO #2026-44, Sales dispatch, Cycle count"
-                  value={movementReason}
-                  onChange={(e) => setMovementReason(e.target.value)}
-                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-xs text-on-control"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-secondary mb-1">Reference Code (Optional)</label>
-                <input
-                  type="text"
-                  placeholder="e.g. PO-8902 or REQ-99"
-                  value={movementRef}
-                  onChange={(e) => setMovementRef(e.target.value)}
-                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-xs text-on-control"
-                />
+                <label htmlFor="movement-reference" className="block font-medium text-secondary mb-1">
+                  {movementType === 'stock_in' && isPurchaseOrder ? 'PO (Purchase Order) number (required)' : 'Reference (optional)'}
+                </label>
+                <input id="movement-reference" value={movementRef} onChange={e => setMovementRef(e.target.value)} maxLength={referenceLimit}
+                  required={movementType === 'stock_in' && isPurchaseOrder}
+                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control focus:border-focus" />
               </div>
 
               {movementError && (
-                <div className="p-2.5 rounded-lg bg-danger-surface/40 border border-danger-border-subtle/60 text-xs text-danger-muted flex items-start gap-2">
+                <div role="alert" className="p-2.5 rounded-lg bg-danger-surface/40 border border-danger-border-subtle/60 text-xs text-danger-muted flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
                   <span>{movementError}</span>
                 </div>
@@ -884,7 +915,7 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
               <div className="flex justify-end gap-2 pt-2 border-t border-border">
                 <button
                   type="button"
-                  onClick={() => setQuickStockProduct(null)}
+                  onClick={() => setQuickStockProduct(null)} disabled={isSavingMovement}
                   className="px-4 py-2 rounded-lg bg-control hover:bg-control-hover text-xs text-secondary"
                 >
                   Cancel

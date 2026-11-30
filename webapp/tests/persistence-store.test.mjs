@@ -90,7 +90,7 @@ test('manager archive/location writes and guest product/category/inventory write
 test('the actual store targets the second position and replaces state with database reads', async () => {
   const f = await fixture();
   assert.equal((await f.render().recordMovement({ product_id: 'p', location_id: 'south', uom_id: 2, movement_type: 'stock_in', quantity: 0.125, reason: 'Delivery' })).success, true);
-  assert.equal(f.calls[0].insert.location_id, 'south'); assert.equal(f.calls[0].insert.uom_id, 2);
+  assert.equal(f.calls[0].args.p_location_id, 'south'); assert.equal(f.calls[0].args.p_uom_id, 2);
   const refreshed = f.render();
   assert.equal(refreshed.products[1].quantity, 2.5, 'Use authoritative response, not optimistic arithmetic');
   assert.equal(refreshed.products[1].description, 'Catalogue description');
@@ -112,7 +112,7 @@ test('server retains stock access while metadata, units, deletion and IAM permis
   assert.deepEqual(f.calls, [], 'Denied actions must never reach Supabase or mutate compatibility state');
   for (const movement_type of ['stock_in', 'stock_out', 'adjustment']) {
     const result = await store.recordMovement({ product_id: 'p', location_id: 'south', uom_id: 2, movement_type,
-      quantity: movement_type === 'adjustment' ? 0 : 0.125, reason: 'Server stock operation' });
+      quantity: movement_type === 'adjustment' ? 0 : 0.125, reason: 'Server stock operation', initials: 'SO' });
     assert.equal(result.success, true, result.error);
     store = f.render();
   }
@@ -132,7 +132,7 @@ test('post-commit read failure blocks new writes until a successful authoritativ
   assert.equal(result.success, true); assert.match(result.warning, /Saved to Supabase/);
   assert.equal((await store.recordMovement(request)).success, false);
   assert.equal((await f.render().recordMovement(request)).success, false);
-  assert.equal(f.calls.filter(c => c.insert).length, 1);
+  assert.equal(f.calls.filter(c => c.rpc === 'record_inventory_movement').length, 1);
   f.failReads(false); await store.reloadInventory();
   assert.equal((await f.render().recordMovement(request)).success, true);
 });
@@ -188,14 +188,39 @@ for (const [page, kind] of [['CategoriesPage', 'category'], ['LocationsPage', 'l
 test('product form awaits the write before navigation and preserves entered fields on failure', async () => {
   let release; const pending = new Promise(resolve => { release = resolve; }); const navigation = [];
   const draft = { name: 'Cups', sku: 'CUP', unit: 'EACH', quantity: 0, cost: 0, selling_price: 0, reorder_level: 10, reorder_quantity: 20, status: 'active' };
-  const host = hookHost({ 0: draft });
+  const host = hookHost({ 0: draft, 1: 'JL' });
   const store = { products: [], categories: [], suppliers: [], locations: [], currentUser: { role: 'admin', first_name: 'Admin' }, hasPermission: () => true, addProduct: () => pending };
   const { ProductFormPage } = await compile('../src/pages/dashboard/ProductFormPage.tsx', { react: host.hooks,
     '@/lib/store/inventoryStore': { useInventoryStore: () => store }, '@/lib/supabase/inventoryPersistence': persistence,
-    '@/lib/validation/schemas': await compile('../src/lib/validation/schemas.ts') });
+    '@/lib/validation/schemas': await compile('../src/lib/validation/schemas.ts'),
+    './inventoryAuditFields': await compile('../src/pages/dashboard/inventoryAuditFields.tsx') });
   const props = { onNavigate: path => navigation.push(path) };
   const promise = findForm(host.render(ProductFormPage, props)).props.onSubmit({ preventDefault() {} });
   assert.deepEqual(navigation, []);
   release({ success: false, error: 'PGRST202: migration missing' }); await promise;
-  assert.deepEqual(navigation, []); assert.equal(host.state[0], draft); assert.match(host.state[3], /migration missing/);
+  assert.deepEqual(navigation, []); assert.equal(host.state[0], draft); assert.ok(Object.values(host.state).includes('PGRST202: migration missing'));
+});
+
+test('ledger reload retains historical snapshots, actor and adjustment details per position', async () => {
+  const f = await fixture();
+  f.tables.inventory_events.push({
+    event_id: 'count', product_id: 'p', location_id: 'south', uom_id: 2, event_type: 'COUNT',
+    quantity_delta: -1, quantity_before: 3.5, quantity_after: 2.5, notes: 'Shelf count',
+    reference: 'Sheet 2', reference_type: 'adjustment', initials: 'JL', recorded_by: 'user',
+    actor_name: 'Jane Lee', product_name: 'Original cups', product_sku: 'OLD',
+    recorded_at: '2026-11-23T16:00:00Z',
+  }, { event_id: 'older', product_id: 'p', location_id: 'north', uom_id: 1, event_type: 'INITIAL' });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await f.render().reloadInventory();
+    const [count, older] = f.render().movements;
+    assert.deepEqual([count.product_name, count.product_sku, count.location_id, count.uom_id,
+      count.reason, count.reference, count.reference_type, count.initials, count.performed_by,
+      count.performer_name, count.created_at], ['Original cups', 'OLD', 'south', 2, 'Shelf count',
+      'Sheet 2', 'adjustment', 'JL', 'user', 'Jane Lee', '2026-11-23T16:00:00Z']);
+    assert.equal(count.product_name_is_current, false);
+    assert.equal(older.product_name, 'Cups');
+    assert.equal(older.product_name_is_current, true);
+    assert.equal(older.movement_type, 'initial');
+    assert.equal(older.initials, undefined);
+  }
 });
