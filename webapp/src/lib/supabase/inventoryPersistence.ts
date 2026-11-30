@@ -89,14 +89,14 @@ export function locationPayload(p: Partial<Location>) {
 
 export function inventoryWriter(client: SupabaseClient, refresh: () => Promise<void>) {
   return {
-    saveProduct: (product: Partial<Product>, original?: Product, audit?: ProductAuditInput) => saveAndRefresh(() => client.rpc('save_product_with_inventory', {
+    saveProduct: (product: Partial<Product>, original?: Product, audit?: ProductAuditInput, refreshAfterWrite = true) => saveAndRefresh(() => client.rpc('save_product_with_inventory', {
       p_product: productPayload(product),
       p_product_id: original?.id ?? null,
       p_original_position: original ? { location_id: original.location_id || null, uom_id: original.uom_id, quantity: original.quantity } : null,
       p_initials: audit?.initials?.trim() || null,
       p_reason: audit?.reason?.trim() || null,
       p_request_id: audit?.requestId ?? crypto.randomUUID(),
-    }), refresh),
+    }), refreshAfterWrite ? refresh : async () => {}),
     archive: (id: string) => saveAndRefresh(() => client.from('products').update({ is_active: false, lifecycle_status: 'archived' })
       .eq('product_id', id).select('product_id').single(), refresh),
     addLocation: (p: Partial<Location>) => saveAndRefresh(() => client.from('locations').insert({ ...locationPayload(p), location_type: 'storage' })

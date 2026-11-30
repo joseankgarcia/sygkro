@@ -14,6 +14,8 @@ async function compile(path, stubs = {}) {
   return module.exports;
 }
 const persistence = await compile('../src/lib/supabase/inventoryPersistence.ts');
+const csv = await compile('../src/lib/validation/csv.ts');
+const schemas = await compile('../src/lib/validation/schemas.ts');
 
 // Run actual provider callbacks with deterministic state, without effects,
 // browser/network access, React internals, or any database mutation.
@@ -36,10 +38,12 @@ async function fixture(role = 'manager', pageCap = Infinity) {
     : role === 'guest' ? ['inventory.read', 'products.read', 'locations.read']
     : ['inventory.read', 'inventory.history', 'products.read', 'products.write', 'inventory.count', 'inventory.receive', 'inventory.issue', 'inventory.transfer', 'locations.read', ...(role === 'admin' ? ['products.archive', 'locations.manage'] : [])];
   const positions = [
-    { id: 'p', name: 'Cups', sku: 'CUP', quantity: 10, location_id: 'north', uom_id: 1, status: 'active' },
-    { id: 'p', name: 'Cups', sku: 'CUP', quantity: 2.5, location_id: 'south', uom_id: 2, status: 'active' },
+    { id: 'p', name: 'Cups', sku: 'CUP', quantity: 10, location_id: 'north', uom_id: 1, unit: 'CASE', status: 'active' },
+    { id: 'p', name: 'Cups', sku: 'CUP', quantity: 2.5, location_id: 'south', uom_id: 2, unit: 'EACH', status: 'active' },
   ];
-  const host = hookHost({ 1: permissions, 3: { id: 'user', role, status: 'active' }, 7: positions, 11: true });
+  const host = hookHost({ 1: permissions, 3: { id: 'user', role, status: 'active' },
+    6: [{ id: 'north', name: 'North', code: 'N' }, { id: 'south', name: 'South', code: 'S' }],
+    7: positions, 11: true });
   const calls = []; let failReads = false;
   const tables = {
     products: [{ product_id: 'p', product_name: 'Cups', sku: 'CUP', barcode: '123', description: 'Catalogue description', default_uom_id: 1, is_active: true, lifecycle_status: 'active', cost: 1.25, selling_price: 2.5, notes: 'Keep dry', reorder_level: 10, reorder_quantity: 20 }],
@@ -69,6 +73,7 @@ async function fixture(role = 'manager', pageCap = Infinity) {
   const { InventoryStoreProvider } = await compile('../src/lib/store/inventoryStore.tsx', {
     react: host.hooks, '@/lib/supabase/inventoryPersistence': persistence,
     '@/lib/supabase/client': { getSupabaseClient: () => client, isSupabaseConfigured: true, supabaseConfigurationError: 'Not configured' },
+    '@/lib/validation/csv': csv, '@/lib/validation/schemas': schemas,
   });
   return { render: () => host.render(InventoryStoreProvider, { children: null }).props.value, calls, tables, failReads(value) { failReads = value; } };
 }
@@ -96,6 +101,55 @@ test('the actual store targets the second position and replaces state with datab
   assert.equal(refreshed.products[1].description, 'Catalogue description');
   assert.equal(refreshed.products[1].notes, 'Keep dry'); assert.equal(refreshed.products[1].reorder_level, 10);
   assert.equal(refreshed.locations[0].address, 'Dock 1');
+});
+test('CSV import updates an existing SKU at the selected location and records its count', async () => {
+  const f = await fixture();
+  const csv = 'SKU,Product Name,Location,Quantity,Unit,Cost,Selling Price\nCUP,Updated Cups,S,3,EACH,2,4';
+  const result = await f.render().importFromCSV(csv, { initials: 'JL', reason: 'CSV stock count' });
+  assert.equal(result.success, true, result.errors.join('; '));
+  assert.equal(result.importedCount, 0);
+  assert.equal(result.updatedCount, 1);
+  const save = f.calls.find(call => call.rpc === 'save_product_with_inventory');
+  assert.ok(save);
+  assert.equal(save.args.p_product.name, 'Updated Cups');
+  assert.equal(save.args.p_product.location_id, 'south');
+  assert.equal(save.args.p_product.quantity, 3);
+  assert.equal(save.args.p_original_position.quantity, 2.5);
+  assert.equal(save.args.p_original_position.uom_id, 2);
+  assert.equal(save.args.p_initials, 'JL');
+  assert.equal(save.args.p_reason, 'CSV stock count');
+});
+test('CSV import uses the last occurrence of a repeated SKU', async () => {
+  const f = await fixture();
+  const csv = 'SKU,Product Name,Location,Quantity,Unit,Cost,Selling Price\nNEW-1,Old name,N,1,CASE,1,2\nNEW-1,Latest name,N,2,CASE,3,4';
+  const result = await f.render().importFromCSV(csv, { initials: 'JL', reason: 'CSV stock count' });
+  assert.equal(result.success, true, result.errors.join('; '));
+  assert.equal(result.importedCount, 1);
+  assert.equal(result.updatedCount, 0);
+  const saves = f.calls.filter(call => call.rpc === 'save_product_with_inventory');
+  assert.equal(saves.length, 1);
+  assert.equal(saves[0].args.p_product.name, 'Latest name');
+  assert.equal(saves[0].args.p_product.quantity, 2);
+});
+test('CSV import explains that quantity and unit belong in separate columns', async () => {
+  const f = await fixture();
+  const result = await f.render().importFromCSV('SKU,Product Name,Location,Quantity\nNEW-1,Paper Plates,N,50 Cases', { initials: 'JL', reason: 'CSV stock count' });
+  assert.equal(result.importedCount, 0);
+  assert.ok(result.errors.some(error => /Quantity "50 Cases".*separate Unit column/i.test(error)));
+  assert.equal(f.calls.some(call => call.rpc === 'save_product_with_inventory'), false);
+});
+test('CSV import saves new SKUs through the product and initial inventory workflow', async () => {
+  const f = await fixture();
+  const csv = 'SKU,Product Name,Location,Quantity,Unit,Cost,Selling Price\nNEW-1,"New, product",N,2.5,CASE,1.25,2.50';
+  const result = await f.render().importFromCSV(csv, { initials: 'JL', reason: 'CSV stock count' });
+  assert.equal(result.success, true, result.errors.join('; '));
+  assert.equal(result.importedCount, 1);
+  const save = f.calls.find(call => call.rpc === 'save_product_with_inventory');
+  assert.ok(save);
+  assert.equal(save.args.p_product.sku, 'NEW-1');
+  assert.equal(save.args.p_product.location_id, 'north');
+  assert.equal(save.args.p_product.quantity, 2.5);
+  assert.equal(save.args.p_product.unit, 'CASE');
 });
 test('server retains stock access while metadata, units, deletion and IAM permissions are absent', async () => {
   const f = await fixture('server');

@@ -21,8 +21,17 @@ const auditSource = await readFile(new URL('../src/pages/dashboard/inventoryAudi
 const auditBundle = await transform(auditSource, { loader: 'tsx', format: 'cjs', jsx: 'transform' });
 const auditModule = { exports: {} };
 new Function('require', 'module', 'exports', auditBundle.code)(require, auditModule, auditModule.exports);
+const csvSource = await readFile(new URL('../src/lib/validation/csv.ts', import.meta.url), 'utf8');
+const csvBundle = await transform(csvSource, { loader: 'ts', format: 'cjs' });
+const csvModule = { exports: {} };
+new Function('module', 'exports', csvBundle.code)(csvModule, csvModule.exports);
 const module = { exports: {} };
-new Function('require', 'module', 'exports', bundle.code)((name) => name === '@/lib/supabase/inventoryPersistence' ? helperModule.exports : name === './inventoryAuditFields' ? auditModule.exports : require(name), module, module.exports);
+new Function('require', 'module', 'exports', bundle.code)((name) => {
+  if (name === '@/lib/supabase/inventoryPersistence') return helperModule.exports;
+  if (name === '@/lib/validation/csv') return csvModule.exports;
+  if (name === './inventoryAuditFields') return auditModule.exports;
+  return require(name);
+}, module, module.exports);
 const { InventoryListPage } = module.exports;
 
 const product = {

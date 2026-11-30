@@ -91,6 +91,8 @@ const { InventoryStoreProvider, useInventoryStore } = await load('../src/lib/sto
     isSupabaseConfigured: true,
     supabaseConfigurationError: 'Supabase unavailable',
   },
+  '@/lib/validation/csv': await load('../src/lib/validation/csv.ts', {}),
+  '@/lib/validation/schemas': await load('../src/lib/validation/schemas.ts', {}),
 });
 function captureStore(client) {
   globalThis.__authTestClient = client;
