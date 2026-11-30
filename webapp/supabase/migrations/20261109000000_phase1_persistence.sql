@@ -1,19 +1,36 @@
 -- Additive support for existing form values. No notification/threshold engine.
 BEGIN;
 ALTER TABLE public.products
-  ADD COLUMN cost NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (cost >= 0 AND cost <> 'NaN'::NUMERIC),
-  ADD COLUMN selling_price NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (selling_price >= 0 AND selling_price <> 'NaN'::NUMERIC),
-  ADD COLUMN supplier_id TEXT,
-  ADD COLUMN image_url TEXT,
-  ADD COLUMN notes TEXT,
-  ADD COLUMN reorder_level INTEGER NOT NULL DEFAULT 0 CHECK (reorder_level >= 0),
-  ADD COLUMN reorder_quantity INTEGER NOT NULL DEFAULT 1 CHECK (reorder_quantity >= 1),
-  ADD COLUMN lifecycle_status TEXT;
+  ADD COLUMN IF NOT EXISTS cost NUMERIC(14,2) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS selling_price NUMERIC(14,2) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS supplier_id TEXT,
+  ADD COLUMN IF NOT EXISTS image_url TEXT,
+  ADD COLUMN IF NOT EXISTS notes TEXT,
+  ADD COLUMN IF NOT EXISTS reorder_level NUMERIC(12,3) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS reorder_quantity NUMERIC(12,3) NOT NULL DEFAULT 1,
+  ADD COLUMN IF NOT EXISTS lifecycle_status TEXT;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'products_cost_nonnegative' AND conrelid = 'public.products'::regclass) THEN
+    ALTER TABLE public.products ADD CONSTRAINT products_cost_nonnegative CHECK (cost >= 0 AND cost <> 'NaN'::NUMERIC);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'products_selling_price_nonnegative' AND conrelid = 'public.products'::regclass) THEN
+    ALTER TABLE public.products ADD CONSTRAINT products_selling_price_nonnegative CHECK (selling_price >= 0 AND selling_price <> 'NaN'::NUMERIC);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'products_reorder_level_nonnegative' AND conrelid = 'public.products'::regclass) THEN
+    ALTER TABLE public.products ADD CONSTRAINT products_reorder_level_nonnegative CHECK (reorder_level >= 0);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'products_reorder_quantity_positive' AND conrelid = 'public.products'::regclass) THEN
+    ALTER TABLE public.products ADD CONSTRAINT products_reorder_quantity_positive CHECK (reorder_quantity >= 1);
+  END IF;
+END;
+$$;
 UPDATE public.products SET lifecycle_status = CASE WHEN is_active THEN 'active' ELSE 'archived' END;
 ALTER TABLE public.products ALTER COLUMN lifecycle_status SET DEFAULT 'active', ALTER COLUMN lifecycle_status SET NOT NULL;
 ALTER TABLE public.products ADD CONSTRAINT products_lifecycle_status_valid CHECK (lifecycle_status IN ('active', 'archived', 'discontinued'));
 ALTER TABLE public.products ADD CONSTRAINT products_lifecycle_active_consistent CHECK (is_active = (lifecycle_status = 'active'));
-ALTER TABLE public.locations ADD COLUMN address TEXT;
+ALTER TABLE public.locations ADD COLUMN IF NOT EXISTS address TEXT;
 
 -- Preserve the existing is_active archive guard and permission. The lifecycle
 -- field cannot be used to bypass it, including when an inactive row is inserted.
@@ -193,7 +210,7 @@ BEGIN
     supplier_id = nullif(p_product->>'supplier_id', ''),
     cost = (p_product->>'cost')::NUMERIC, selling_price = (p_product->>'selling_price')::NUMERIC,
     image_url = nullif(p_product->>'image_url', ''), notes = nullif(p_product->>'notes', ''),
-    reorder_level = (p_product->>'reorder_level')::INTEGER, reorder_quantity = (p_product->>'reorder_quantity')::INTEGER,
+    reorder_level = (p_product->>'reorder_level')::NUMERIC, reorder_quantity = (p_product->>'reorder_quantity')::NUMERIC,
     lifecycle_status = desired_status
   WHERE product_id = product_id_value;
   RETURN jsonb_build_object('product_id', product_id_value, 'location_id', new_location, 'uom_id', new_uom);

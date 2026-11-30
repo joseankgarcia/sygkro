@@ -89,13 +89,43 @@ test('manager archive/location writes and guest product/category/inventory write
 });
 test('the actual store targets the second position and replaces state with database reads', async () => {
   const f = await fixture();
-  assert.equal((await f.render().recordMovement({ product_id: 'p', location_id: 'south', uom_id: 2, movement_type: 'stock_in', quantity: 0.125, reason: 'Delivery' })).success, true);
-  assert.equal(f.calls[0].insert.location_id, 'south'); assert.equal(f.calls[0].insert.uom_id, 2);
+  assert.equal((await f.render().recordMovement({
+    product_id: 'p', location_id: 'south', uom_id: 2, movement_type: 'stock_in',
+    quantity: 0.125, reason: 'Delivery', reason_code: 'receiving',
+  })).success, true);
+  assert.equal(f.calls[0].rpc, 'record_inventory_movement');
+  assert.equal(f.calls[0].args.p_location_id, 'south'); assert.equal(f.calls[0].args.p_uom_id, 2);
   const refreshed = f.render();
   assert.equal(refreshed.products[1].quantity, 2.5, 'Use authoritative response, not optimistic arithmetic');
   assert.equal(refreshed.products[1].description, 'Catalogue description');
   assert.equal(refreshed.products[1].notes, 'Keep dry'); assert.equal(refreshed.products[1].reorder_level, 10);
   assert.equal(refreshed.locations[0].address, 'Dock 1');
+});
+test('the store exposes persisted audit metadata and absolute physical counts', async () => {
+  const f = await fixture();
+  f.tables.inventory_events.push({
+    event_id: 'count-event', product_id: 'p', location_id: 'south', uom_id: 2,
+    event_type: 'COUNT', quantity_delta: -1.5, counted_quantity: 2.5,
+    quantity_before: 4, quantity_after: 2.5, inventory_date: '2026-11-29',
+    recorded_at: '2026-11-30T12:00:00Z', recorded_by: 'user',
+    reason_code: 'correction', source: 'manual_ui', notes: 'Corrected count',
+    product_name_snapshot: 'Cups at count time', recorded_by_initials: 'TS',
+    reference: 'COUNT-12', counted_by_name: 'Taylor', reverses_event_id: 'old-event',
+  });
+  await f.render().reloadInventory();
+  const movement = f.render().movements.find(event => event.id === 'count-event');
+  assert.equal(movement.quantity, 1.5, 'Movement quantity reflects the balance delta');
+  assert.equal(movement.counted_quantity, 2.5, 'The physically entered count remains available');
+  assert.equal(movement.quantity_before, 4);
+  assert.equal(movement.quantity_after, 2.5);
+  assert.equal(movement.product_name, 'Cups at count time');
+  assert.equal(movement.recorded_by_initials, 'TS');
+  assert.equal(movement.inventory_date, '2026-11-29');
+  assert.equal(movement.source, 'manual_ui');
+  assert.equal(movement.reason_code, 'correction');
+  assert.equal(movement.counted_by_name, 'Taylor');
+  assert.equal(movement.reverses_event_id, 'old-event');
+  assert.equal(movement.performed_by, 'user');
 });
 test('server retains stock access while metadata, units, deletion and IAM permissions are absent', async () => {
   const f = await fixture('server');
@@ -111,28 +141,41 @@ test('server retains stock access while metadata, units, deletion and IAM permis
   }
   assert.deepEqual(f.calls, [], 'Denied actions must never reach Supabase or mutate compatibility state');
   for (const movement_type of ['stock_in', 'stock_out', 'adjustment']) {
-    const result = await store.recordMovement({ product_id: 'p', location_id: 'south', uom_id: 2, movement_type,
-      quantity: movement_type === 'adjustment' ? 0 : 0.125, reason: 'Server stock operation' });
+    const result = await store.recordMovement({
+      product_id: 'p', location_id: 'south', uom_id: 2, movement_type,
+      quantity: movement_type === 'adjustment' ? 0 : 0.125,
+      reason: 'Server stock operation',
+      reason_code: movement_type === 'adjustment' ? 'physical_count' : movement_type === 'stock_in' ? 'receiving' : 'issue',
+    });
     assert.equal(result.success, true, result.error);
     store = f.render();
   }
-  assert.equal((await store.initiateTransfer({ product_id: 'p', source_location_id: 'south', destination_location_id: 'north', uom_id: 2, quantity: 0.125 })).success, true);
+  assert.equal((await store.initiateTransfer({
+    product_id: 'p', source_location_id: 'south', destination_location_id: 'north',
+    uom_id: 2, quantity: 0.125, reason: 'Moving stock to another warehouse',
+  })).success, true);
   assert.equal(f.render().currentUser.role, 'server', 'Role normalization must not fall back to viewer');
 });
 test('mismatched positions and ambiguous product edits cannot fall back to the first product', async () => {
   const f = await fixture(); const store = f.render();
-  assert.equal((await store.recordMovement({ product_id: 'p', location_id: 'south', uom_id: 1, movement_type: 'stock_in', quantity: 1, reason: 'Delivery' })).success, false);
+  assert.equal((await store.recordMovement({
+    product_id: 'p', location_id: 'south', uom_id: 1, movement_type: 'stock_in',
+    quantity: 1, reason: 'Delivery', reason_code: 'receiving',
+  })).success, false);
   assert.equal((await store.updateProduct('p', { name: 'Updated' })).success, false);
   assert.deepEqual(f.calls, []);
 });
 test('post-commit read failure blocks new writes until a successful authoritative reload', async () => {
   const f = await fixture(); const store = f.render(); f.failReads(true);
-  const request = { product_id: 'p', location_id: 'south', uom_id: 2, movement_type: 'stock_in', quantity: 1, reason: 'Delivery' };
+  const request = {
+    product_id: 'p', location_id: 'south', uom_id: 2, movement_type: 'stock_in',
+    quantity: 1, reason: 'Delivery', reason_code: 'receiving',
+  };
   const result = await store.recordMovement(request);
   assert.equal(result.success, true); assert.match(result.warning, /Saved to Supabase/);
   assert.equal((await store.recordMovement(request)).success, false);
   assert.equal((await f.render().recordMovement(request)).success, false);
-  assert.equal(f.calls.filter(c => c.insert).length, 1);
+  assert.equal(f.calls.filter(c => c.rpc === 'record_inventory_movement').length, 1);
   f.failReads(false); await store.reloadInventory();
   assert.equal((await f.render().recordMovement(request)).success, true);
 });

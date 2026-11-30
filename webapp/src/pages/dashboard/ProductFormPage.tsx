@@ -48,6 +48,8 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
     status: 'active',
     image_url: '',
     notes: '',
+    initial_stock_reference: '',
+    inventory_change_reason: '',
   });
 
   const [isSaving, setIsSaving] = useState(false);
@@ -73,9 +75,20 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
         status: existingProduct.status,
         image_url: existingProduct.image_url || '',
         notes: existingProduct.notes || '',
+        initial_stock_reference: '',
+        inventory_change_reason: '',
       });
     }
   }, [existingProduct]);
+
+  const hasInventoryChange = Boolean(existingProduct) && (
+    Number(formData.quantity) !== existingProduct?.quantity ||
+    formData.location_id !== (existingProduct?.location_id || '') ||
+    formData.unit.trim().toLowerCase() !== existingProduct?.unit.trim().toLowerCase()
+  );
+  const needsOpeningStockAudit = !isEditing && Number(formData.quantity) > 0;
+  const needsOpeningStockReference = Number(formData.quantity) > 0
+    && (!isEditing || !existingProduct?.location_id);
 
   const handleChange = (field: keyof ProductFormData, value: any) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
@@ -120,6 +133,27 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
       });
       setErrors(fieldErrors);
       setGlobalError('Please resolve the validation issues highlighted below.');
+      return;
+    }
+
+    const auditErrors: Record<string, string> = {};
+    const hasOpeningStock = !isEditing && result.data.quantity > 0;
+    const needsOpeningReference = result.data.quantity > 0
+      && (!isEditing || !existingProduct?.location_id);
+    const hasInventoryMutation = isEditing && Boolean(existingProduct) && (
+      result.data.quantity !== existingProduct?.quantity ||
+      result.data.location_id !== (existingProduct?.location_id || '') ||
+      result.data.unit.trim().toLowerCase() !== existingProduct?.unit.trim().toLowerCase()
+    );
+    if (needsOpeningReference && !result.data.initial_stock_reference?.trim()) {
+      auditErrors.initial_stock_reference = 'Enter the PO or reference number for opening stock.';
+    }
+    if ((hasOpeningStock || hasInventoryMutation) && !result.data.inventory_change_reason?.trim()) {
+      auditErrors.inventory_change_reason = 'Explain why inventory is being added or changed.';
+    }
+    if (Object.keys(auditErrors).length > 0) {
+      setErrors(auditErrors);
+      setGlobalError('Please provide the required inventory audit details.');
       return;
     }
 
@@ -378,6 +412,61 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
               />
             </div>
           </div>
+
+          {needsOpeningStockReference && (
+            <div className={`grid grid-cols-1 ${needsOpeningStockAudit ? 'md:grid-cols-2' : ''} gap-4 border-t border-border pt-4`}>
+              <div>
+                <label className="block font-medium text-secondary mb-1">
+                  Opening Stock PO (Purchase Order) / Reference # <span className="text-accent">*</span>
+                </label>
+                <input
+                  type="text"
+                  maxLength={150}
+                  value={formData.initial_stock_reference}
+                  onChange={(e) => handleChange('initial_stock_reference', e.target.value)}
+                  placeholder="e.g. PO-1042"
+                  required
+                  className="w-full rounded-lg bg-control-inset border border-border px-3 py-2 text-sm text-on-control"
+                />
+                {errors.initial_stock_reference && <p className="text-[11px] text-danger mt-1">{errors.initial_stock_reference}</p>}
+              </div>
+              {needsOpeningStockAudit && (
+                <div>
+                  <label className="block font-medium text-secondary mb-1">
+                    Reason for Opening Stock <span className="text-accent">*</span>
+                  </label>
+                  <textarea
+                    rows={2}
+                    maxLength={500}
+                    value={formData.inventory_change_reason}
+                    onChange={(e) => handleChange('inventory_change_reason', e.target.value)}
+                    placeholder="Explain why this stock is being entered."
+                    required
+                    className="w-full rounded-lg bg-control-inset border border-border px-3 py-2 text-sm text-on-control"
+                  />
+                  {errors.inventory_change_reason && <p className="text-[11px] text-danger mt-1">{errors.inventory_change_reason}</p>}
+                </div>
+              )}
+            </div>
+          )}
+
+          {isEditing && hasInventoryChange && (
+            <div className="border-t border-border pt-4">
+              <label className="block font-medium text-secondary mb-1">
+                Reason for Inventory Change <span className="text-accent">*</span>
+              </label>
+              <textarea
+                rows={2}
+                maxLength={500}
+                value={formData.inventory_change_reason}
+                onChange={(e) => handleChange('inventory_change_reason', e.target.value)}
+                placeholder="Explain why the stock quantity, location, or unit is changing."
+                required
+                className="w-full rounded-lg bg-control-inset border border-border px-3 py-2 text-sm text-on-control"
+              />
+              {errors.inventory_change_reason && <p className="text-[11px] text-danger mt-1">{errors.inventory_change_reason}</p>}
+            </div>
+          )}
         </div>
 
         {/* Section 3: Pricing & Supplier */}

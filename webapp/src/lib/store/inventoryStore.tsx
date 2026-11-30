@@ -11,8 +11,9 @@ import {
   AuditLog,
   MovementType,
   Role,
+  InventoryReasonCode,
 } from '@/types/inventory';
-import { inventoryWriter, resolveProduct, databaseMessage, type SaveResult } from '@/lib/supabase/inventoryPersistence';
+import { inventoryWriter, resolveProduct, databaseMessage, type ProductWriteData, type SaveResult } from '@/lib/supabase/inventoryPersistence';
 import { getSupabaseClient, isSupabaseConfigured, supabaseConfigurationError } from '@/lib/supabase/client';
 
 interface InventoryStoreContextType {
@@ -36,10 +37,8 @@ interface InventoryStoreContextType {
   permissions: string[];
   hasPermission: (permission: string) => boolean;
   signOut: () => Promise<void>;
-  addProduct: (
-    product: Omit<Product, 'id' | 'created_at' | 'updated_at' | 'organization_id'>
-  ) => Promise<SaveResult>;
-  updateProduct: (id: string, product: Partial<Product>) => Promise<SaveResult>;
+  addProduct: (product: ProductWriteData) => Promise<SaveResult>;
+  updateProduct: (id: string, product: ProductWriteData) => Promise<SaveResult>;
   archiveProduct: (id: string) => Promise<SaveResult>;
   deleteProduct: (id: string) => Promise<SaveResult>;
 
@@ -48,7 +47,11 @@ interface InventoryStoreContextType {
     movement_type: MovementType;
     quantity: number;
     reason: string;
+    reason_code: InventoryReasonCode;
     reference?: string;
+    counted_by_name?: string;
+    reverses_event_id?: string;
+    inventory_date?: string;
     location_id: string;
     uom_id: number;
   }) => Promise<SaveResult>;
@@ -59,6 +62,7 @@ interface InventoryStoreContextType {
     source_location_id: string;
     destination_location_id: string;
     quantity: number;
+    reason: string;
   }) => Promise<SaveResult>;
 
   completeTransfer: (id: string) => Promise<SaveResult>;
@@ -434,16 +438,31 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
           id: String(row.event_id),
           organization_id: '',
           product_id: String(row.product_id),
+          product_name: String(
+            row.product_name_snapshot
+              ?? mappedProducts.find((product) => product.id === String(row.product_id))?.name
+              ?? `Product #${row.product_id}`
+          ),
           uom_id: Number(row.uom_id),
           quantity_delta: quantityDelta,
           location_id: String(row.location_id),
           movement_type: movementType,
-          quantity: eventType === 'COUNT' ? Math.abs(quantityDelta) : Math.abs(quantityDelta),
+          quantity: Math.abs(quantityDelta),
+          counted_quantity: row.counted_quantity == null ? undefined : Number(row.counted_quantity),
           quantity_before: Number(row.quantity_before ?? 0),
           quantity_after: Number(row.quantity_after ?? 0),
           reason: String(row.notes ?? row.reference ?? eventType.toLowerCase().replace('_', ' ')),
+          reason_code: row.reason_code ?? 'other',
+          source: row.source ?? 'system',
+          inventory_date: row.inventory_date ?? undefined,
+          counted_by_name: row.counted_by_name ?? undefined,
+          reverses_event_id: row.reverses_event_id ?? undefined,
           reference: row.reference ?? undefined,
+          recorded_by_initials: row.recorded_by_initials ?? undefined,
           performed_by: row.recorded_by ?? undefined,
+          performer_name: row.recorded_by === currentAccessResult.data.user_id
+            ? String(currentAccessResult.data.display_name ?? currentAccessResult.data.email ?? row.recorded_by)
+            : row.recorded_by ?? 'System',
           created_at: String(row.recorded_at ?? row.inventory_date ?? ''),
         } as InventoryMovement;
       });
@@ -581,8 +600,8 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
     } catch (error) { return { success: false, error: databaseMessage(error) }; }
     finally { saving.current = false; }
   };
-  const addProduct = (data: Partial<Product>) => write('products.write', writer => writer.saveProduct(data));
-  const updateProduct = (key: string, data: Partial<Product>) => write('products.write', writer => {
+  const addProduct = (data: ProductWriteData) => write('products.write', writer => writer.saveProduct(data));
+  const updateProduct = (key: string, data: ProductWriteData) => write('products.write', writer => {
     const original = resolveProduct(products, key);
     if (!original) throw new Error('Select an exact inventory position before editing.');
     if (data.status && data.status !== original.status && !hasPermission('products.archive')) throw new Error('Permission denied: products.archive is required.');
@@ -591,7 +610,19 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
   const archiveProduct = (id: string) => write('products.archive', writer => writer.archive(id));
   // Safe soft deletion, preserving catalogue and immutable inventory history.
   const deleteProduct = archiveProduct;
-  const recordMovement = (data: { product_id: string; location_id: string; uom_id: number; movement_type: MovementType; quantity: number; reason: string; reference?: string }) => {
+  const recordMovement = (data: {
+    product_id: string;
+    location_id: string;
+    uom_id: number;
+    movement_type: MovementType;
+    quantity: number;
+    reason: string;
+    reason_code: InventoryReasonCode;
+    reference?: string;
+    counted_by_name?: string;
+    reverses_event_id?: string;
+    inventory_date?: string;
+  }) => {
     const permission = data.movement_type === 'adjustment' ? 'inventory.count'
       : ['stock_in', 'return'].includes(data.movement_type) ? 'inventory.receive' : 'inventory.issue';
     return write(permission, writer => {
@@ -601,7 +632,7 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
       return writer.movement(data);
     });
   };
-  const initiateTransfer = (data: { product_id: string; uom_id: number; source_location_id: string; destination_location_id: string; quantity: number }) => write('inventory.transfer', writer => {
+  const initiateTransfer = (data: { product_id: string; uom_id: number; source_location_id: string; destination_location_id: string; quantity: number; reason: string }) => write('inventory.transfer', writer => {
     const position = products.find(p => p.id === data.product_id && p.location_id === data.source_location_id && p.uom_id === data.uom_id);
     if (!position || position.status !== 'active') throw new Error('Active source inventory position not found.');
     return writer.transfer(data);

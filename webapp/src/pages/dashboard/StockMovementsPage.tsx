@@ -11,7 +11,7 @@ import {
   FileSpreadsheet,
 } from 'lucide-react';
 import { useInventoryStore } from '@/lib/store/inventoryStore';
-import { MovementType } from '@/types/inventory';
+import { INVENTORY_REASON_LABELS, MovementType } from '@/types/inventory';
 
 interface StockMovementsPageProps {
   onNavigate: (route: string) => void;
@@ -30,8 +30,14 @@ export const StockMovementsPage: React.FC<StockMovementsPageProps> = ({ onNaviga
         const q = search.toLowerCase();
         const p = products.find((prod) => prod.id === m.product_id);
         const match =
+          (m.product_name && m.product_name.toLowerCase().includes(q)) ||
           (p && (p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q))) ||
           m.reason.toLowerCase().includes(q) ||
+          (m.reason_code && INVENTORY_REASON_LABELS[m.reason_code].toLowerCase().includes(q)) ||
+          (m.source && m.source.toLowerCase().includes(q)) ||
+          (m.counted_by_name && m.counted_by_name.toLowerCase().includes(q)) ||
+          (m.reverses_event_id && m.reverses_event_id.toLowerCase().includes(q)) ||
+          (m.recorded_by_initials && m.recorded_by_initials.toLowerCase().includes(q)) ||
           (m.reference && m.reference.toLowerCase().includes(q)) ||
           (m.performer_name && m.performer_name.toLowerCase().includes(q));
         if (!match) return false;
@@ -42,18 +48,25 @@ export const StockMovementsPage: React.FC<StockMovementsPageProps> = ({ onNaviga
   }, [movements, search, selectedType, products]);
 
   const exportMovementsCSV = () => {
-    const headers = ['Timestamp', 'Product SKU', 'Movement Type', 'Quantity', 'Before', 'After', 'Reason', 'Reference', 'User'];
+    const headers = ['Recorded At', 'Inventory Date', 'Source', 'Product Name', 'Product SKU', 'Movement Type', 'Reason Code', 'Quantity', 'Before', 'After', 'Notes', 'PO (Purchase Order) / Reference #', 'Counted By', 'Corrects Event', 'Initials', 'Recorded By'];
     const rows = filteredMovements.map((m) => {
       const p = products.find((prod) => prod.id === m.product_id);
       return [
         `"${m.created_at}"`,
+        `"${m.inventory_date || ''}"`,
+        `"${m.source || 'system'}"`,
+        `"${(m.product_name || p?.name || '').replace(/"/g, '""')}"`,
         `"${p?.sku || ''}"`,
         `"${m.movement_type}"`,
+        `"${m.reason_code ? INVENTORY_REASON_LABELS[m.reason_code] : 'Other'}"`,
         m.quantity,
         m.quantity_before,
         m.quantity_after,
         `"${m.reason.replace(/"/g, '""')}"`,
-        `"${m.reference || ''}"`,
+        `"${(m.reference || '').replace(/"/g, '""')}"`,
+        `"${m.counted_by_name || ''}"`,
+        `"${m.reverses_event_id || ''}"`,
+        `"${m.recorded_by_initials || ''}"`,
         `"${m.performer_name || ''}"`,
       ].join(',');
     });
@@ -94,7 +107,7 @@ export const StockMovementsPage: React.FC<StockMovementsPageProps> = ({ onNaviga
           <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
-            placeholder="Search by SKU, product name, reason, PO #, or user..."
+            placeholder="Search by SKU, product name, reason, PO (Purchase Order) / reference, or initials..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full pl-9 pr-4 py-2 rounded-lg bg-control-inset border border-border text-on-control placeholder-muted-subtle focus:outline-hidden focus:border-focus"
@@ -128,9 +141,9 @@ export const StockMovementsPage: React.FC<StockMovementsPageProps> = ({ onNaviga
                 <th className="p-3">Location</th>
                 <th className="p-3 text-right">Delta</th>
                 <th className="p-3 text-right">Balance</th>
-                <th className="p-3">Reason / Reference</th>
-                <th className="p-3">Recorded By</th>
-                <th className="p-3 text-right">Timestamp</th>
+                <th className="p-3">Reason / PO (Purchase Order) Reference</th>
+                <th className="p-3">Recorded By / Initials</th>
+                <th className="p-3 text-right">Recorded / Effective Date</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/60">
@@ -175,11 +188,11 @@ export const StockMovementsPage: React.FC<StockMovementsPageProps> = ({ onNaviga
                           >
                             {p.sku}
                             <span className="block text-[10px] text-secondary font-sans font-normal truncate max-w-[200px]">
-                              {p.name}
+                              {m.product_name || p.name}
                             </span>
                           </button>
                         ) : (
-                          <span className="text-muted-subtle">Product #{m.product_id}</span>
+                          <span className="text-muted-subtle">{m.product_name || `Product #${m.product_id}`}</span>
                         )}
                       </td>
 
@@ -202,18 +215,29 @@ export const StockMovementsPage: React.FC<StockMovementsPageProps> = ({ onNaviga
                       </td>
 
                       <td className="p-3 max-w-xs">
+                        <p className="text-accent-muted">{m.reason_code ? INVENTORY_REASON_LABELS[m.reason_code] : 'Other'}</p>
                         <p className="text-secondary-strong truncate">{m.reason}</p>
+                        {m.counted_quantity != null && <p className="text-[10px] text-muted">Count entered: {m.counted_quantity}</p>}
                         {m.reference && (
-                          <p className="text-[10px] font-mono text-accent">Ref: {m.reference}</p>
+                          <p className="text-[10px] font-mono text-accent">PO (Purchase Order) / Reference: {m.reference}</p>
                         )}
+                        <p className="text-[10px] text-muted-subtle">Source: {m.source || 'system'}</p>
+                        {m.counted_by_name && <p className="text-[10px] text-muted">Counted by: {m.counted_by_name}</p>}
+                        {m.reverses_event_id && <p className="text-[10px] text-warning-muted font-mono">Corrects: {m.reverses_event_id}</p>}
                       </td>
 
                       <td className="p-3 text-secondary whitespace-nowrap">
-                        {m.performer_name || 'System Operator'}
+                        {m.recorded_by_initials && (
+                          <span className="mr-2 font-serif font-semibold italic text-primary" title="Account-derived initials captured as the virtual signature when this event was recorded">
+                            {m.recorded_by_initials}
+                          </span>
+                        )}
+                        {m.performer_name || m.performed_by || 'System Operator'}
                       </td>
 
                       <td className="p-3 text-right font-mono text-muted whitespace-nowrap">
-                        {new Date(m.created_at).toLocaleDateString()} {new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        <p>{new Date(m.created_at).toLocaleString()}</p>
+                        <p className="text-[10px]">Effective: {m.inventory_date || '—'}</p>
                       </td>
                     </tr>
                   );

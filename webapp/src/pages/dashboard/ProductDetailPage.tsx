@@ -21,7 +21,13 @@ import {
 } from 'lucide-react';
 import { positionKey, resolveProduct } from '@/lib/supabase/inventoryPersistence';
 import { useInventoryStore } from '@/lib/store/inventoryStore';
-import { MovementType } from '@/types/inventory';
+import {
+  DEFAULT_INVENTORY_REASON_BY_MOVEMENT,
+  INVENTORY_REASON_CODES_BY_MOVEMENT,
+  INVENTORY_REASON_LABELS,
+  InventoryReasonCode,
+  MovementType,
+} from '@/types/inventory';
 
 interface ProductDetailPageProps {
   productId: string;
@@ -51,9 +57,16 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   // Stock In / Out / Adjust Modal
   const [stockModalOpen, setStockModalOpen] = useState(false);
   const [stockMovementType, setStockMovementType] = useState<MovementType>('stock_in');
+  const [stockReasonCode, setStockReasonCode] = useState<InventoryReasonCode>(DEFAULT_INVENTORY_REASON_BY_MOVEMENT.stock_in);
   const [stockQty, setStockQty] = useState<number>(10);
   const [stockReason, setStockReason] = useState('');
   const [stockRef, setStockRef] = useState('');
+  const [countedByName, setCountedByName] = useState('');
+  const [reversesEventId, setReversesEventId] = useState('');
+  const [inventoryDate, setInventoryDate] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  });
   const [stockError, setStockError] = useState<string | null>(null);
   const [isSavingStock, setIsSavingStock] = useState(false);
 
@@ -61,6 +74,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const [transferModalOpen, setTransferModalOpen] = useState(false);
   const [transferDestLoc, setTransferDestLoc] = useState('');
   const [transferQty, setTransferQty] = useState<number>(1);
+  const [transferReason, setTransferReason] = useState('');
   const [transferError, setTransferError] = useState<string | null>(null);
   const [isSavingTransfer, setIsSavingTransfer] = useState(false);
 
@@ -106,8 +120,12 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       uom_id: product.uom_id!,
       movement_type: stockMovementType,
       quantity: stockQty,
-      reason: stockReason.trim() || `${stockMovementType.replace('_', ' ')} manual adjustment`,
+      reason: stockReason.trim(),
+      reason_code: stockReasonCode,
       reference: stockRef.trim() || undefined,
+      counted_by_name: countedByName.trim() || undefined,
+      reverses_event_id: reversesEventId || undefined,
+      inventory_date: inventoryDate,
     });
 
     if (res.success) {
@@ -115,6 +133,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       setStockModalOpen(false);
       setStockReason('');
       setStockRef('');
+      setCountedByName('');
+      setReversesEventId('');
     } else {
       setStockError(res.error || 'Failed to update stock');
     }
@@ -135,11 +155,13 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       source_location_id: location.id,
       destination_location_id: transferDestLoc,
       quantity: transferQty,
+      reason: transferReason.trim(),
     });
 
     if (res.success) {
       if (res.warning) alert(res.warning);
       setTransferModalOpen(false);
+      setTransferReason('');
       onNavigate('/dashboard/transfers');
     } else {
       setTransferError(res.error || 'Transfer initiation failed');
@@ -174,6 +196,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               <button
                 onClick={() => {
                   setStockMovementType('stock_in');
+                  setStockReasonCode(DEFAULT_INVENTORY_REASON_BY_MOVEMENT.stock_in);
+                  setReversesEventId('');
                   setStockQty(product.reorder_quantity || 10);
                   setStockModalOpen(true);
                 }}
@@ -184,6 +208,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               <button
                 onClick={() => {
                   setStockMovementType('stock_out');
+                  setStockReasonCode(DEFAULT_INVENTORY_REASON_BY_MOVEMENT.stock_out);
+                  setReversesEventId('');
                   setStockQty(1);
                   setStockModalOpen(true);
                 }}
@@ -444,9 +470,9 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 <th className="p-3">Qty Change</th>
                 <th className="p-3">Balance</th>
                 <th className="p-3">Reason / Description</th>
-                <th className="p-3">Reference</th>
-                <th className="p-3">Recorded By</th>
-                <th className="p-3 text-right">Timestamp</th>
+                <th className="p-3">PO (Purchase Order) / Reference #</th>
+                <th className="p-3">Recorded By / Initials</th>
+                <th className="p-3 text-right">Recorded / Effective Date</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/60">
@@ -472,11 +498,27 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                       <td className="p-3 font-mono text-muted">
                         {m.quantity_before} → <strong className="text-primary">{m.quantity_after}</strong>
                       </td>
-                      <td className="p-3 text-secondary max-w-xs truncate">{m.reason}</td>
+                      <td className="p-3 text-secondary max-w-xs">
+                        <p className="font-medium text-secondary-strong">{m.product_name || product.name}</p>
+                        <p className="text-accent-muted">{m.reason_code ? INVENTORY_REASON_LABELS[m.reason_code] : 'Other'}</p>
+                        <p className="truncate">{m.reason}</p>
+                        {m.counted_quantity != null && <p className="text-[10px] text-muted">Count entered: {m.counted_quantity}</p>}
+                        <p className="text-[10px] text-muted-subtle">Source: {m.source || 'system'}</p>
+                        {m.counted_by_name && <p className="text-[10px] text-muted">Counted by: {m.counted_by_name}</p>}
+                        {m.reverses_event_id && <p className="text-[10px] text-warning-muted font-mono">Corrects: {m.reverses_event_id}</p>}
+                      </td>
                       <td className="p-3 font-mono text-muted">{m.reference || '—'}</td>
-                      <td className="p-3 text-secondary">{m.performer_name || 'System'}</td>
+                      <td className="p-3 text-secondary">
+                        {m.recorded_by_initials && (
+                          <span className="mr-2 font-serif font-semibold italic text-primary" title="Account initials captured when this event was recorded">
+                            {m.recorded_by_initials}
+                          </span>
+                        )}
+                        {m.performer_name || m.performed_by || 'System'}
+                      </td>
                       <td className="p-3 text-right text-muted font-mono">
-                        {new Date(m.created_at).toLocaleDateString()} {new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        <p>{new Date(m.created_at).toLocaleString()}</p>
+                        <p className="text-[10px]">Effective: {m.inventory_date || '—'}</p>
                       </td>
                     </tr>
                   );
@@ -569,7 +611,12 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 <label className="block font-medium text-secondary mb-1">Movement Type</label>
                 <select
                   value={stockMovementType}
-                  onChange={(e) => setStockMovementType(e.target.value as MovementType)}
+                  onChange={(e) => {
+                    const nextType = e.target.value as MovementType;
+                    setStockMovementType(nextType);
+                    setStockReasonCode(DEFAULT_INVENTORY_REASON_BY_MOVEMENT[nextType]);
+                    setReversesEventId('');
+                  }}
                   className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control"
                 >
                   <option value="stock_in">Stock In (Receive Delivery / Restock)</option>
@@ -577,6 +624,23 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   <option value="adjustment">Physical Count Adjustment (Set Exact Balance)</option>
                   <option value="return">Department / RMA Return</option>
                   <option value="damaged">Scrap Damaged Item</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-medium text-secondary mb-1">Reason Code</label>
+                <select
+                  value={stockReasonCode}
+                  onChange={(e) => {
+                    setStockReasonCode(e.target.value as InventoryReasonCode);
+                    setReversesEventId('');
+                  }}
+                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control"
+                  required
+                >
+                  {INVENTORY_REASON_CODES_BY_MOVEMENT[stockMovementType].map((code) => (
+                    <option key={code} value={code}>{INVENTORY_REASON_LABELS[code]}</option>
+                  ))}
                 </select>
               </div>
 
@@ -599,10 +663,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               </div>
 
               <div>
-                <label className="block font-medium text-secondary mb-1">Reason / Description</label>
+                <label className="block font-medium text-secondary mb-1">Entry Notes / Explanation</label>
                 <input
                   type="text"
-                  placeholder="e.g. PO delivery, project deployment, cycle count"
+                  placeholder="Briefly explain this inventory entry"
                   value={stockReason}
                   onChange={(e) => setStockReason(e.target.value)}
                   className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control"
@@ -611,7 +675,55 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               </div>
 
               <div>
-                <label className="block font-medium text-secondary mb-1">Reference (PO/Ticket #)</label>
+                <label className="block font-medium text-secondary mb-1">Effective Inventory Date</label>
+                <input
+                  type="date"
+                  value={inventoryDate}
+                  onChange={(e) => setInventoryDate(e.target.value)}
+                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control"
+                  required
+                />
+              </div>
+
+              {stockMovementType === 'adjustment' && (
+                <div>
+                  <label className="block font-medium text-secondary mb-1">Counted By (Optional)</label>
+                  <input
+                    type="text"
+                    maxLength={200}
+                    value={countedByName}
+                    onChange={(e) => setCountedByName(e.target.value)}
+                    className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control"
+                  />
+                </div>
+              )}
+
+              {stockReasonCode === 'correction' && (
+                <div>
+                  <label className="block font-medium text-secondary mb-1">Original Ledger Event</label>
+                  <select
+                    value={reversesEventId}
+                    onChange={(e) => setReversesEventId(e.target.value)}
+                    className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control"
+                    required
+                  >
+                    <option value="">Select event to correct...</option>
+                    {productMovements.filter((event) =>
+                      event.location_id === product.location_id &&
+                      event.uom_id === product.uom_id &&
+                      event.movement_type !== 'transfer' &&
+                      !productMovements.some((correction) => correction.reverses_event_id === event.id)
+                    ).map((event) => (
+                      <option key={event.id} value={event.id}>
+                        {new Date(event.created_at).toLocaleString()} · {event.movement_type} · {event.quantity_before}→{event.quantity_after}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label className="block font-medium text-secondary mb-1">PO (Purchase Order) / Reference # (Optional)</label>
                 <input
                   type="text"
                   placeholder="e.g. PO-9912 or REQ-241"
@@ -696,6 +808,21 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   onChange={(e) => setTransferQty(Number(e.target.value))}
                   className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-sm text-on-control font-mono"
                   required
+                />
+              </div>
+
+              <div>
+                <label className="block font-medium text-secondary mb-1">
+                  Reason for Transfer <span className="text-accent">*</span>
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={500}
+                  value={transferReason}
+                  onChange={(e) => setTransferReason(e.target.value)}
+                  placeholder="Explain why this stock is being transferred."
+                  required
+                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control"
                 />
               </div>
 

@@ -27,7 +27,16 @@ import {
 } from 'lucide-react';
 import { positionKey, resolveProduct } from '@/lib/supabase/inventoryPersistence';
 import { useInventoryStore } from '@/lib/store/inventoryStore';
-import { Product, StockStatus, ProductStatus, MovementType } from '@/types/inventory';
+import {
+  DEFAULT_INVENTORY_REASON_BY_MOVEMENT,
+  INVENTORY_REASON_CODES_BY_MOVEMENT,
+  INVENTORY_REASON_LABELS,
+  InventoryReasonCode,
+  Product,
+  StockStatus,
+  ProductStatus,
+  MovementType,
+} from '@/types/inventory';
 
 interface InventoryListPageProps {
   initialFilter?: string;
@@ -40,6 +49,7 @@ export const InventoryListPage: React.FC<InventoryListPageProps> = ({
 }) => {
   const {
     products,
+    movements,
     categories,
     suppliers,
     locations,
@@ -78,9 +88,16 @@ export const InventoryListPage: React.FC<InventoryListPageProps> = ({
   // Modals state
   const [quickStockProduct, setQuickStockProduct] = useState<Product | null>(null);
   const [movementType, setMovementType] = useState<MovementType>('stock_in');
+  const [movementReasonCode, setMovementReasonCode] = useState<InventoryReasonCode>(DEFAULT_INVENTORY_REASON_BY_MOVEMENT.stock_in);
   const [movementQty, setMovementQty] = useState<number>(10);
   const [movementReason, setMovementReason] = useState('');
   const [movementRef, setMovementRef] = useState('');
+  const [countedByName, setCountedByName] = useState('');
+  const [reversesEventId, setReversesEventId] = useState('');
+  const [inventoryDate, setInventoryDate] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  });
   const [movementError, setMovementError] = useState<string | null>(null);
   const [isSavingMovement, setIsSavingMovement] = useState(false);
 
@@ -228,8 +245,12 @@ export const InventoryListPage: React.FC<InventoryListPageProps> = ({
       uom_id: quickStockProduct.uom_id!,
       movement_type: movementType,
       quantity: movementQty,
-      reason: movementReason || `${movementType.replace('_', ' ')} recorded via quick inventory modal`,
+      reason: movementReason,
+      reason_code: movementReasonCode,
       reference: movementRef || undefined,
+      counted_by_name: countedByName.trim() || undefined,
+      reverses_event_id: reversesEventId || undefined,
+      inventory_date: inventoryDate,
     });
 
     if (res.success) {
@@ -237,6 +258,8 @@ export const InventoryListPage: React.FC<InventoryListPageProps> = ({
       setQuickStockProduct(null);
       setMovementReason('');
       setMovementRef('');
+      setCountedByName('');
+      setReversesEventId('');
     } else {
       setMovementError(res.error || 'Failed to record movement');
     }
@@ -729,6 +752,8 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                               onClick={() => {
                                 setQuickStockProduct(p);
                                 setMovementType('stock_in');
+                                setMovementReasonCode(DEFAULT_INVENTORY_REASON_BY_MOVEMENT.stock_in);
+                                setReversesEventId('');
                                 setMovementQty(p.reorder_quantity || 10);
                               }}
                               title="Stock In / Out / Adjust"
@@ -821,7 +846,12 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                 <label className="block text-xs font-medium text-secondary mb-1">Transaction Type</label>
                 <select
                   value={movementType}
-                  onChange={(e) => setMovementType(e.target.value as MovementType)}
+                  onChange={(e) => {
+                    const nextType = e.target.value as MovementType;
+                    setMovementType(nextType);
+                    setMovementReasonCode(DEFAULT_INVENTORY_REASON_BY_MOVEMENT[nextType]);
+                    setReversesEventId('');
+                  }}
                   className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-xs text-on-control"
                 >
                   <option value="stock_in">Stock In (Receive shipment / Restock)</option>
@@ -830,6 +860,23 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                   <option value="return">Customer / Department Return</option>
                   <option value="damaged">Scrap Damaged Item</option>
                   <option value="lost">Write-off Lost Unit</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-secondary mb-1">Reason Code</label>
+                <select
+                  value={movementReasonCode}
+                  onChange={(e) => {
+                    setMovementReasonCode(e.target.value as InventoryReasonCode);
+                    setReversesEventId('');
+                  }}
+                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-xs text-on-control"
+                  required
+                >
+                  {INVENTORY_REASON_CODES_BY_MOVEMENT[movementType].map((code) => (
+                    <option key={code} value={code}>{INVENTORY_REASON_LABELS[code]}</option>
+                  ))}
                 </select>
               </div>
 
@@ -852,10 +899,10 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-secondary mb-1">Reason / Notes</label>
+                <label className="block text-xs font-medium text-secondary mb-1">Entry Notes / Explanation</label>
                 <input
                   type="text"
-                  placeholder="e.g. PO #2026-44, Sales dispatch, Cycle count"
+                  placeholder="Briefly explain this inventory entry"
                   value={movementReason}
                   onChange={(e) => setMovementReason(e.target.value)}
                   className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-xs text-on-control"
@@ -864,10 +911,59 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-secondary mb-1">Reference Code (Optional)</label>
+                <label className="block text-xs font-medium text-secondary mb-1">Effective Inventory Date</label>
+                <input
+                  type="date"
+                  value={inventoryDate}
+                  onChange={(e) => setInventoryDate(e.target.value)}
+                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-xs text-on-control"
+                  required
+                />
+              </div>
+
+              {movementType === 'adjustment' && (
+                <div>
+                  <label className="block text-xs font-medium text-secondary mb-1">Counted By (Optional)</label>
+                  <input
+                    type="text"
+                    maxLength={200}
+                    value={countedByName}
+                    onChange={(e) => setCountedByName(e.target.value)}
+                    className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-xs text-on-control"
+                  />
+                </div>
+              )}
+
+              {movementReasonCode === 'correction' && quickStockProduct && (
+                <div>
+                  <label className="block text-xs font-medium text-secondary mb-1">Original Ledger Event</label>
+                  <select
+                    value={reversesEventId}
+                    onChange={(e) => setReversesEventId(e.target.value)}
+                    className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-xs text-on-control"
+                    required
+                  >
+                    <option value="">Select event to correct...</option>
+                    {movements.filter((event) =>
+                      event.product_id === quickStockProduct.id &&
+                      event.location_id === quickStockProduct.location_id &&
+                      event.uom_id === quickStockProduct.uom_id &&
+                      event.movement_type !== 'transfer' &&
+                      !movements.some((correction) => correction.reverses_event_id === event.id)
+                    ).map((event) => (
+                      <option key={event.id} value={event.id}>
+                        {new Date(event.created_at).toLocaleString()} · {event.movement_type} · {event.quantity_before}→{event.quantity_after}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-medium text-secondary mb-1">PO (Purchase Order) / Reference # (Optional)</label>
                 <input
                   type="text"
-                  placeholder="e.g. PO-8902 or REQ-99"
+                  placeholder="e.g. PO-8902 or ticket REQ-99"
                   value={movementRef}
                   onChange={(e) => setMovementRef(e.target.value)}
                   className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-xs text-on-control"

@@ -8,10 +8,18 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 // Render the real inventory page with controlled store results, without network access.
 const source = await readFile(new URL('../src/pages/dashboard/InventoryListPage.tsx', import.meta.url), 'utf8');
-const bundle = await transform(source.replace(
-  "import { useInventoryStore } from '@/lib/store/inventoryStore';",
-  'const useInventoryStore = () => globalThis.__inventoryTestStore;',
-), { loader: 'tsx', format: 'cjs', jsx: 'transform' });
+const isolatedSource = source
+  .replace(
+    "import { useInventoryStore } from '@/lib/store/inventoryStore';",
+    'const useInventoryStore = () => globalThis.__inventoryTestStore;',
+  )
+  .replace(
+    /import \{\s*DEFAULT_INVENTORY_REASON_BY_MOVEMENT,[\s\S]*?\} from '@\/types\/inventory';/,
+    `const DEFAULT_INVENTORY_REASON_BY_MOVEMENT = { stock_in: 'receiving' };
+const INVENTORY_REASON_CODES_BY_MOVEMENT = {};
+const INVENTORY_REASON_LABELS = {};`,
+  );
+const bundle = await transform(isolatedSource, { loader: 'tsx', format: 'cjs', jsx: 'transform' });
 const helperSource = await readFile(new URL('../src/lib/supabase/inventoryPersistence.ts', import.meta.url), 'utf8');
 const helperBundle = await transform(helperSource, { loader: 'ts', format: 'cjs' });
 const helperModule = { exports: {} };

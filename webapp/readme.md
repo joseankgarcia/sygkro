@@ -28,6 +28,16 @@ do not verify access for an authenticated browser user. For a query error, use
 the displayed PostgREST code/message to check grants, schema exposure, and that
 the configured project contains the migration. Preserve RLS and existing roles.
 
+Stock changes use the immutable `inventory_events` ledger. Apply migrations in
+order through `20261130115500_inventory_ledger_signature_reference.sql` before
+using the updated forms. New events retain the item name at entry, the
+authenticated user's initials, reason and notes; opening stock also requires a
+PO/reference number. Transfers and product-form inventory changes require a
+reason. Older ledger events are not updated: their item names fall back to the
+current catalogue, and no initials are fabricated for them. The authenticated
+user ID and database-recorded timestamp remain authoritative; initials are a
+readable virtual signature only.
+
 Validation: `npm test` (inventory rendering regressions), `npm run lint`
 (TypeScript), and `npm run build` (Vite + PWA). Rendering tests use fixtures;
 verifying live seeded rows requires signing in to the configured Supabase project.

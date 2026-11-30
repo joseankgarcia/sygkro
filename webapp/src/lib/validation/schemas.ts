@@ -17,6 +17,8 @@ export const productSchema = z.object({
   status: z.enum(['active', 'archived', 'discontinued']),
   image_url: z.string().url('Must be a valid URL').optional().or(z.literal('')),
   notes: z.string().max(1000).optional().or(z.literal('')),
+  initial_stock_reference: z.string().max(150).optional().or(z.literal('')),
+  inventory_change_reason: z.string().max(500).optional().or(z.literal('')),
 });
 
 export type ProductFormData = z.infer<typeof productSchema>;

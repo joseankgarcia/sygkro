@@ -34,6 +34,7 @@ export const TransfersPage: React.FC<TransfersPageProps> = ({ onNavigate }) => {
   const [sourceLoc, setSourceLoc] = useState('');
   const [destLoc, setDestLoc] = useState('');
   const [qty, setQty] = useState(1);
+  const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -50,6 +51,7 @@ export const TransfersPage: React.FC<TransfersPageProps> = ({ onNavigate }) => {
       source_location_id: sourceLoc,
       destination_location_id: destLoc,
       quantity: qty,
+      reason: reason.trim(),
     });
 
     if (res.success) {
@@ -59,6 +61,7 @@ export const TransfersPage: React.FC<TransfersPageProps> = ({ onNavigate }) => {
       setSourceLoc('');
       setDestLoc('');
       setQty(1);
+      setReason('');
     } else {
       setError(res.error || 'Failed to initiate transfer');
     }
@@ -275,6 +278,21 @@ export const TransfersPage: React.FC<TransfersPageProps> = ({ onNavigate }) => {
                   onChange={(e) => setQty(Number(e.target.value))}
                   className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control font-mono"
                   required
+                />
+              </div>
+
+              <div>
+                <label className="block font-medium text-secondary mb-1">
+                  Reason for Transfer <span className="text-accent">*</span>
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={500}
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  placeholder="Explain why this stock is being transferred."
+                  required
+                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control"
                 />
               </div>
 

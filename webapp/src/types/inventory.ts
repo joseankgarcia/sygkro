@@ -13,6 +13,53 @@ export type MovementType =
 
 export type TransferStatus = 'pending' | 'in_transit' | 'completed' | 'cancelled';
 
+export type InventoryReasonCode =
+  | 'physical_count'
+  | 'receiving'
+  | 'issue'
+  | 'damage'
+  | 'loss'
+  | 'return'
+  | 'correction'
+  | 'transfer'
+  | 'initial_stock'
+  | 'other';
+
+export type InventoryEventSource = 'manual_ui' | 'import' | 'integration' | 'system';
+
+export const INVENTORY_REASON_LABELS: Record<InventoryReasonCode, string> = {
+  physical_count: 'Physical count',
+  receiving: 'Receiving',
+  issue: 'Issue / dispatch',
+  damage: 'Damaged stock',
+  loss: 'Lost stock',
+  return: 'Return',
+  correction: 'Correction',
+  transfer: 'Transfer',
+  initial_stock: 'Initial stock',
+  other: 'Other',
+};
+
+export const INVENTORY_REASON_CODES_BY_MOVEMENT: Record<MovementType, InventoryReasonCode[]> = {
+  stock_in: ['receiving', 'other'],
+  stock_out: ['issue', 'other'],
+  adjustment: ['physical_count', 'correction', 'other'],
+  transfer: ['transfer'],
+  return: ['return', 'other'],
+  damaged: ['damage', 'other'],
+  lost: ['loss', 'other'],
+};
+
+export const DEFAULT_INVENTORY_REASON_BY_MOVEMENT: Record<MovementType, InventoryReasonCode> = {
+  stock_in: 'receiving',
+  stock_out: 'issue',
+  adjustment: 'physical_count',
+  transfer: 'transfer',
+  return: 'return',
+  damaged: 'damage',
+  lost: 'loss',
+};
+
 export interface Organization {
   id: string;
   name: string;
@@ -107,15 +154,23 @@ export interface InventoryMovement {
   id: string;
   organization_id: string;
   product_id: string;
+  product_name?: string;
   uom_id?: number;
   quantity_delta?: number;
   location_id?: string;
   movement_type: MovementType;
   quantity: number;
+  counted_quantity?: number;
   quantity_before: number;
   quantity_after: number;
   reason: string;
+  reason_code?: InventoryReasonCode;
+  source?: InventoryEventSource;
+  inventory_date?: string;
+  counted_by_name?: string;
+  reverses_event_id?: string;
   reference?: string;
+  recorded_by_initials?: string;
   performed_by?: string;
   performer_name?: string;
   created_at: string;
