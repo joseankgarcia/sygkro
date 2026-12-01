@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { InventoryStoreProvider } from '@/lib/store/inventoryStore';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
+import { getHomeDestination } from '@/lib/supabase/homeNavigation';
 
 // Public Pages
 import { LoginPage } from '@/pages/public/LoginPage';
@@ -19,7 +20,6 @@ import { LocationsPage } from '@/pages/dashboard/LocationsPage';
 import { ReportsPage } from '@/pages/dashboard/ReportsPage';
 import { AuditLogsPage } from '@/pages/dashboard/AuditLogsPage';
 import { UsersPage } from '@/pages/dashboard/UsersPage';
-import { SettingsPage } from '@/pages/dashboard/SettingsPage';
 
 export default function App() {
   const [currentPath, setCurrentPath] = useState<string>(() => {
@@ -27,10 +27,16 @@ export default function App() {
   });
 
   useEffect(() => {
-    if (currentPath === '/' || currentPath === '') {
-      window.history.replaceState({}, '', '/login');
-      setCurrentPath('/login');
-    }
+    if (currentPath !== '/' && currentPath !== '/dashboard' && currentPath !== '/dashboard/' && currentPath !== '/dashboardoverview') return;
+    let cancelled = false;
+    void getHomeDestination().then((destination) => {
+      if (cancelled || !destination) return;
+      if (destination === '/login' || currentPath !== '/') {
+        window.history.replaceState({}, '', destination);
+        setCurrentPath(destination);
+      }
+    });
+    return () => { cancelled = true; };
   }, [currentPath]);
 
   useEffect(() => {
@@ -50,7 +56,7 @@ export default function App() {
   // Route matching
   const renderRoute = () => {
     // Public routes
-    if (currentPath === '/' || currentPath === '' || currentPath === '/login') {
+    if (currentPath === '/login') {
       return <LoginPage onNavigate={navigate} />;
     }
     if (['/legal', '/privacy', '/terms', '/security'].includes(currentPath)) {
@@ -58,7 +64,7 @@ export default function App() {
     }
 
     // Dashboard root
-    if (currentPath === '/dashboard' || currentPath === '/dashboard/') {
+    if (currentPath === '/' || currentPath === '/dashboard' || currentPath === '/dashboard/' || currentPath === '/dashboardoverview') {
       return (
         <DashboardLayout currentRoute={currentPath} onNavigate={navigate}>
           <DashboardOverviewPage onNavigate={navigate} />
@@ -182,18 +188,9 @@ export default function App() {
       );
     }
 
-    // Settings
-    if (currentPath.startsWith('/dashboard/settings')) {
-      return (
-        <DashboardLayout currentRoute={currentPath} onNavigate={navigate}>
-          <SettingsPage onNavigate={navigate} />
-        </DashboardLayout>
-      );
-    }
-
     // Fallback: Dashboard Overview
     return (
-      <DashboardLayout currentRoute="/dashboard" onNavigate={navigate}>
+      <DashboardLayout currentRoute="/" onNavigate={navigate}>
         <DashboardOverviewPage onNavigate={navigate} />
       </DashboardLayout>
     );

@@ -91,7 +91,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({ onNavigate }) => {
     } finally { mutation.current = false; setSaving(false); }
   };
 
-  if (!canRead) return <div role="alert" className="text-secondary">Access denied. <button className="text-accent" onClick={() => onNavigate('/dashboard')}>Back to dashboard</button></div>;
+  if (!canRead) return <div role="alert" className="text-secondary">Access denied. <button className="text-accent" onClick={() => onNavigate('/')}>Back to dashboard</button></div>;
   const selected = detail?.users[0];
   const pages = Math.max(1, Math.ceil((directory?.total ?? 0) / 25));
 
