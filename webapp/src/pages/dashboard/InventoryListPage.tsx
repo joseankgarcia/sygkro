@@ -389,10 +389,9 @@ export const InventoryListPage: React.FC<InventoryListPageProps> = ({
   };
 
   const downloadSampleTemplate = () => {
-    const sampleCSV = `SKU,Product Name,Barcode,Category,Location,Quantity,Unit,Cost,Selling Price
-LAP-SAMPLE-01,Dell Latitude 5540,0884116499991,,WH-01,15,units,950.00,1299.00
-MON-SAMPLE-02,HP E27 G5 FHD Monitor,0196786012345,,WH-01,20,units,180.00,249.00
-PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,,WH-01,50,units,22.00,39.99`;
+    const sampleCSV = `SKU,Product Name,Category,Location,Quantity,Unit,Cost
+PG-0001,Paper Cups,Paper Goods,WH-01,15,Sleeves,5.5
+BEV-0001,Pepsi,Beverage Supplies,WH-01,20,Cases,24.99`;
 
     const blob = new Blob([sampleCSV], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -1023,7 +1022,7 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,,WH-01,50,units,22.00,39.99`;
               <div className="flex items-center justify-between p-3 rounded-lg bg-panel-inset border border-border">
                 <div>
                   <span className="font-semibold text-primary block">Standard Template</span>
-                  <span className="text-muted text-[11px]">Includes SKU, Name, Location, Quantity, Unit, and prices</span>
+                  <span className="text-muted text-[11px]">Includes SKU, Product Name, Category, Location, Quantity, Unit, and Cost</span>
                 </div>
                 <button
                   type="button"
