@@ -24,8 +24,22 @@ const helperSource = await readFile(new URL('../src/lib/supabase/inventoryPersis
 const helperBundle = await transform(helperSource, { loader: 'ts', format: 'cjs' });
 const helperModule = { exports: {} };
 new Function('module', 'exports', helperBundle.code)(helperModule, helperModule.exports);
+const require = createRequire(import.meta.url);
+const auditSource = await readFile(new URL('../src/pages/dashboard/inventoryAuditFields.tsx', import.meta.url), 'utf8');
+const auditBundle = await transform(auditSource, { loader: 'tsx', format: 'cjs', jsx: 'transform' });
+const auditModule = { exports: {} };
+new Function('require', 'module', 'exports', auditBundle.code)(require, auditModule, auditModule.exports);
+const csvSource = await readFile(new URL('../src/lib/validation/csv.ts', import.meta.url), 'utf8');
+const csvBundle = await transform(csvSource, { loader: 'ts', format: 'cjs' });
+const csvModule = { exports: {} };
+new Function('module', 'exports', csvBundle.code)(csvModule, csvModule.exports);
 const module = { exports: {} };
-new Function('require', 'module', 'exports', bundle.code)((name) => name === '@/lib/supabase/inventoryPersistence' ? helperModule.exports : createRequire(import.meta.url)(name), module, module.exports);
+new Function('require', 'module', 'exports', bundle.code)((name) => {
+  if (name === '@/lib/supabase/inventoryPersistence') return helperModule.exports;
+  if (name === '@/lib/validation/csv') return csvModule.exports;
+  if (name === './inventoryAuditFields') return auditModule.exports;
+  return require(name);
+}, module, module.exports);
 const { InventoryListPage } = module.exports;
 
 const product = {
@@ -88,4 +102,28 @@ test('distinguishes zero visible rows from rows excluded by filters', () => {
   const html = render({ products: [{ ...product, status: 'archived' }] });
   assert.ok(html.includes('No inventory products match criteria'));
   assert.ok(!html.includes('Disposable Cups'));
+});
+
+test('ledger renders the historical item, location, initials and typed references', async () => {
+  const source = await readFile(new URL('../src/pages/dashboard/StockMovementsPage.tsx', import.meta.url), 'utf8');
+  const bundle = await transform(source, { loader: 'tsx', format: 'cjs', jsx: 'transform' });
+  const ledger = { exports: {} };
+  const base = { product_id: 'internal-id', location_id: 'south', uom_id: 2,
+    product_name: 'Historical cups', product_sku: 'CUP-01', performer_name: 'Jane Lee',
+    quantity: 2, quantity_before: 5, quantity_after: 3, created_at: '2026-11-23T16:00:00Z' };
+  const store = { products: [], locations: [{ id: 'south', name: 'South Shelf', code: 'S' }], movements: [
+    { ...base, id: 'count', movement_type: 'adjustment', reason: 'Shelf recount', initials: 'JL',
+      reference_type: 'adjustment', reference: 'Count sheet' },
+    { ...base, id: 'receipt', movement_type: 'stock_in', reason: '', reference_type: 'purchase_order', reference: 'PO-12' },
+  ] };
+  const modules = { '@/lib/supabase/inventoryPersistence': helperModule.exports,
+    '@/lib/store/inventoryStore': { useInventoryStore: () => store }, './inventoryAuditFields': auditModule.exports,
+    '@/types/inventory': { INVENTORY_REASON_LABELS: {} } };
+  new Function('require', 'module', 'exports', bundle.code)(name => modules[name] ?? require(name), ledger, ledger.exports);
+  const html = renderToStaticMarkup(React.createElement(ledger.exports.StockMovementsPage, { onNavigate() {} }));
+  for (const value of ['Historical cups', 'CUP-01', 'South Shelf', 'Jane Lee', 'Initials', 'JL',
+    'Shelf recount', 'Adjustment reference', 'Count sheet', 'PO (Purchase Order)', 'PO-12', 'overflow-x-auto']) {
+    assert.ok(html.includes(value), value);
+  }
+  assert.ok(!html.includes('internal-id'));
 });

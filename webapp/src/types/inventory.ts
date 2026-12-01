@@ -3,6 +3,7 @@ export type Role = 'admin' | 'manager' | 'server' | 'staff' | 'viewer' | 'guest'
 export type ProductStatus = 'active' | 'archived' | 'discontinued';
 
 export type MovementType =
+  | 'initial'
   | 'stock_in'
   | 'stock_out'
   | 'adjustment'
@@ -25,7 +26,7 @@ export type InventoryReasonCode =
   | 'initial_stock'
   | 'other';
 
-export type InventoryEventSource = 'manual_ui' | 'import' | 'integration' | 'system';
+export type InventoryEventSource = 'manual_ui' | 'import' | 'integration' | 'system' | 'legacy';
 
 export const INVENTORY_REASON_LABELS: Record<InventoryReasonCode, string> = {
   physical_count: 'Physical count',
@@ -41,6 +42,7 @@ export const INVENTORY_REASON_LABELS: Record<InventoryReasonCode, string> = {
 };
 
 export const INVENTORY_REASON_CODES_BY_MOVEMENT: Record<MovementType, InventoryReasonCode[]> = {
+  initial: ['initial_stock'],
   stock_in: ['receiving', 'other'],
   stock_out: ['issue', 'other'],
   adjustment: ['physical_count', 'correction', 'other'],
@@ -51,6 +53,7 @@ export const INVENTORY_REASON_CODES_BY_MOVEMENT: Record<MovementType, InventoryR
 };
 
 export const DEFAULT_INVENTORY_REASON_BY_MOVEMENT: Record<MovementType, InventoryReasonCode> = {
+  initial: 'initial_stock',
   stock_in: 'receiving',
   stock_out: 'issue',
   adjustment: 'physical_count',
@@ -143,12 +146,14 @@ export interface Product {
   updated_by?: string;
   created_at: string;
   updated_at: string;
-  
+
   // Joined relation fields for ease of display
   category?: Category;
   supplier?: Supplier;
   location?: Location;
 }
+
+export type InventoryReferenceType = 'initial' | 'adjustment' | 'purchase_order' | 'transfer' | 'other';
 
 export interface InventoryMovement {
   id: string;
@@ -157,6 +162,10 @@ export interface InventoryMovement {
   product_name?: string;
   uom_id?: number;
   quantity_delta?: number;
+  product_name_is_current?: boolean;
+  product_sku?: string;
+  initials?: string;
+  reference_type?: InventoryReferenceType;
   location_id?: string;
   movement_type: MovementType;
   quantity: number;

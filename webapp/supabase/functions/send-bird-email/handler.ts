@@ -4,6 +4,9 @@ interface Dependencies {
   serviceKey: string;
   apiKey: string;
   fromEmail: string;
+  templateSlug: string;
+  apiUrl?: string;
+  dashboardUrl?: string;
   workerToken: string;
   fetch?: typeof fetch;
 }
@@ -32,10 +35,42 @@ export function birdHost(key: string) {
   if (key.startsWith('bk_eu1_')) return 'https://eu1.platform.bird.com';
   throw new Error('BIRD_API_KEY must be a supported regional Bird email API key.');
 }
-export function emailConfiguration(deps: Pick<Dependencies, 'apiKey' | 'fromEmail'>) {
+export function emailConfiguration(deps: Pick<Dependencies, 'apiKey' | 'fromEmail' | 'templateSlug' | 'apiUrl' | 'dashboardUrl'>, inline = false) {
   const from = deps.fromEmail.trim();
   if (!email.test(from) || /[\r\n]/.test(from)) throw new Error('Set BIRD_FROM_EMAIL to a verified sender address.');
-  return { from, host: birdHost(deps.apiKey) };
+  if (!inline && !deps.templateSlug?.trim()) throw new Error('Set BIRD_TEMPLATE_SLUG to the published inventory-shortage-alert template.');
+  const host = birdHost(deps.apiKey);
+  const configured = deps.apiUrl?.replace(/\/$/, '') || host;
+  if (![host, `${host}/v1/email/messages`].includes(configured)) throw new Error('BIRD_API_URL must match the API key region and email messages endpoint.');
+  let dashboardUrl = '';
+  const configuredDashboard = deps.dashboardUrl?.trim();
+  if (!inline && configuredDashboard) {
+    let dashboard: URL;
+    try { dashboard = new URL(configuredDashboard); } catch { throw new Error('SHORTAGE_DASHBOARD_URL must be a valid HTTPS application URL when configured.'); }
+    if (dashboard.protocol !== 'https:' || dashboard.username || dashboard.password) throw new Error('SHORTAGE_DASHBOARD_URL must be an HTTPS application URL.');
+    dashboardUrl = dashboard.href;
+  }
+  return { from, host, templateSlug: deps.templateSlug?.trim() ?? '', dashboardUrl };
+}
+export function inventoryVariables(items: unknown) {
+  if (!Array.isArray(items)) throw new Error('Inventory items must be an array.');
+  const seen = new Set<string>();
+  const out: { name: string; quantity: number; reorder_level: number }[] = [], low: typeof out = [];
+  for (const item of items) {
+    if (!item || typeof item.name !== 'string' || !item.name.trim() ||
+      typeof item.quantity !== 'number' || !Number.isFinite(item.quantity) ||
+      typeof item.reorder_level !== 'number' || !Number.isFinite(item.reorder_level) || item.reorder_level < 0) {
+      throw new Error('Invalid inventory name, quantity or reorder level; inspect the queued snapshot.');
+    }
+    const key = item.inventory_level_id ?? JSON.stringify([item.name, item.quantity, item.reorder_level]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const value = { name: item.name, quantity: item.quantity, reorder_level: item.reorder_level };
+    if (value.quantity <= 0) out.push(value);
+    else if (value.quantity <= value.reorder_level) low.push(value);
+  }
+  return { out_of_stock_items: out, low_stock_items: low, out_of_stock_count: out.length,
+    low_stock_count: low.length, total_shortages: out.length + low.length };
 }
 export function notificationBody(job: any, config: ReturnType<typeof emailConfiguration>) {
   if (!email.test(job.recipient_email ?? '')) throw new Error('The queued recipient email is invalid.');
@@ -50,9 +85,14 @@ export function notificationBody(job: any, config: ReturnType<typeof emailConfig
     `Detected at: ${s.detected_at}`,
     'Quantities reflect the detected shortage. Check current inventory before ordering.',
   ];
+  const variables = isTest ? null : inventoryVariables(s.items ?? [{ name: s.product_name, quantity: s.quantity, reorder_level: s.threshold }]);
+  if (variables && variables.total_shortages === 0) throw new Error('No shortages in queued inventory snapshot.');
+  const parameters = variables ? { ...variables, manager_name: s.manager_name || 'Manager', dashboard_url: config.dashboardUrl } : null;
+  if (parameters && new TextEncoder().encode(JSON.stringify(parameters)).length > 16000) throw new Error('Inventory template parameters exceed the safe Bird size limit.');
   return JSON.stringify({ from: { email: config.from, name: 'Sygkro' }, to: [job.recipient_email],
-    subject: isTest ? 'Sygkro Email Integration Test' : `Sygkro shortage: ${String(s.product_name).replace(/[\r\n]/g, ' ').slice(0, 120)}`,
-    text: lines.join('\n'), html: `<h2>${isTest ? 'Sygkro Email Test' : 'Sygkro Stock Shortage'}</h2>${lines.map(line => `<p>${escapeHtml(line)}</p>`).join('')}`,
+    ...(isTest ? { subject: 'Sygkro Email Integration Test', text: lines.join('\n'),
+      html: `<h2>Sygkro Email Test</h2>${lines.map(line => `<p>${escapeHtml(line)}</p>`).join('')}` }
+      : { template: { slug: config.templateSlug, parameters } }),
     category: 'transactional', reference: `sygkro-shortage/${job.notification_id}`,
     metadata: { notification_id: job.notification_id, episode_id: job.episode_id ?? null },
   });
@@ -65,6 +105,26 @@ export function deliveryOutcome(data: any, expectedRecipients: number): 'accepte
   if (failures > 0 && delivered + failures >= expectedRecipients) return 'failed';
   if (['failed', 'bounced', 'rejected', 'cancelled'].includes(data.status)) return 'failed';
   return 'accepted';
+}
+
+// Persist only allowlisted Bird diagnostics. Provider messages can echo addresses
+// or request values, so never store the raw response or its free-form message.
+export function birdErrorSummary(status: number, body: unknown, headerRequestId: string | null = null) {
+  const root = body && typeof body === 'object' && !Array.isArray(body) ? body as Record<string, unknown> : {};
+  const error = root.error && typeof root.error === 'object' && !Array.isArray(root.error)
+    ? root.error as Record<string, unknown> : root;
+  const code = typeof error.code === 'string' && /^E\d{5}$/.test(error.code) ? error.code : null;
+  const type = typeof error.type === 'string' && /^[a-z][a-z_]{0,63}$/.test(error.type) ? error.type : null;
+  const name = typeof error.name === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(error.name) ? error.name : null;
+  const requestId = [error.request_id, headerRequestId].find(
+    value => typeof value === 'string' && /^req_[A-Za-z0-9_-]{1,80}$/.test(value)) as string | undefined;
+  const params = [error.param, ...(Array.isArray(error.details) ? error.details.slice(0, 5).map(detail => detail?.param) : [])]
+    .filter((param): param is string => typeof param === 'string' && /^[A-Za-z][A-Za-z0-9_.\[\]-]{0,79}$/.test(param));
+  const known = code === 'E04006' ? 'sender domain not verified in this Bird workspace'
+    : code === 'E04011' ? 'recipient uses a reserved testing domain' : null;
+  return [`Bird HTTP ${status}${code ? ` (${code})` : ''}`, type, name, known,
+    params.length ? `fields=${[...new Set(params)].join(',')}` : null,
+    requestId ? `request_id=${requestId}` : null].filter(Boolean).join('; ').slice(0, 1000);
 }
 
 export function createBirdEmailHandler(deps: Dependencies) {
@@ -102,8 +162,7 @@ export function createBirdEmailHandler(deps: Dependencies) {
         if (result.error) throw new Error('Unable to read notification status; verify the shortage migration.');
         return result.data ? respond(result.data) : respond({ error: 'Notification not found' }, 404);
       }
-      let config: ReturnType<typeof emailConfiguration>;
-      try { config = emailConfiguration(deps); }
+      try { birdHost(deps.apiKey); if (action === 'test') emailConfiguration(deps, true); }
       catch (error) { return respond({ error: (error as Error).message }, 503); }
       const keyHash = await fingerprint(deps.apiKey);
       async function rpc(name: string, args: Record<string, unknown> = {}): Promise<any> {
@@ -140,8 +199,19 @@ export function createBirdEmailHandler(deps: Dependencies) {
           results.push({ notification_id: job.notification_id, outcome, provider_message_id: provider?.id ?? job.provider_message_id ?? null });
         };
         if (!job.provider_message_id) {
+          let requestBody: string;
+          let host = job.api_host;
+          try {
+            if (job.request_body) requestBody = job.request_body;
+            else {
+              const config = emailConfiguration(deps, job.kind === 'test');
+              host = config.host;
+              requestBody = notificationBody(job, config);
+            }
+          }
+          catch (error) { await finish('needs_review', null, (error as Error).message); continue; }
           const prepared = await rpc('prepare_shortage_notification', { p_id: job.notification_id, p_lease: job.lease_token,
-            p_body: notificationBody(job, config), p_api_host: config.host, p_key_fingerprint: keyHash });
+            p_body: requestBody, p_api_host: host, p_key_fingerprint: keyHash });
           if (!prepared?.[0]) { results.push({ notification_id: job.notification_id, outcome: 'skipped_or_needs_review' }); continue; }
           job = prepared[0];
         }
@@ -165,10 +235,11 @@ export function createBirdEmailHandler(deps: Dependencies) {
         let provider: any;
         try { provider = await response.json(); } catch { provider = null; }
         if (!response.ok) {
-          const code = provider?.code ?? provider?.error?.code;
+          const code = provider?.error?.code ?? provider?.code;
           const transient = response.status === 429 || response.status >= 500 ||
             (response.status === 409 && code !== 'E01005') || (polling && response.status === 404);
-          await finish(transient ? 'retry' : polling ? 'needs_review' : 'failed', null, `Bird HTTP ${response.status}${typeof code === 'string' ? ` (${code.slice(0, 80)})` : ''}`);
+          await finish(transient ? 'retry' : polling ? 'needs_review' : 'failed', null,
+            birdErrorSummary(response.status, provider, response.headers.get('X-Request-Id')));
           continue;
         }
         if (!provider || typeof provider.id !== 'string' || !provider.id ||

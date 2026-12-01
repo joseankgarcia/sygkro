@@ -1,5 +1,10 @@
 # Automated shortage notifications — task 2.3
 
+> The combined Bird template update is documented in [Bird template audit and rollout](bird-template-audit.md).
+> It supersedes the per-product sending/configuration instructions below: pending
+> products are now grouped per recipient, using a new batch-link migration and
+> `BIRD_TEMPLATE_SLUG`, `BIRD_API_URL`, and `SHORTAGE_DASHBOARD_URL` configuration.
+
 ## Implementation and activation status
 
 Implemented locally: committed-stock shortage detection, durable email queue,
@@ -136,6 +141,21 @@ There is no `SHORTAGE_RECIPIENTS` setting. Manager/admin recipients come from
 Supabase, not a manually maintained list. Review the accounts before activation;
 changing their roles, active state or Auth emails changes eligibility. Missing
 sender/key settings return HTTP 503 before any queue claim or send.
+
+Bird HTTP 422 failures are permanent for that queued send. `E04006` means the
+configured `BIRD_FROM_EMAIL` domain is not verified in the Bird workspace and
+region selected by `BIRD_API_KEY`; check the exact sender domain, its DNS/domain
+status, the workspace, and the key's region. `E04011` means a recipient uses a
+reserved test domain (such as `example.com`); inspect
+`private.shortage_recipients` and use a real, verified Supabase Auth email for
+that account. The function records Bird's code, name, field paths and request ID
+when available, without persisting Bird's free-form response text or secrets.
+Older failed rows retain only the HTTP status and code. A failed test UUID will
+not resend after configuration is fixed; preserve it for diagnosis and use a new
+UUID only for a deliberate, separately reviewed test.
+
+- [Bird E04006](https://bird.com/docs/api/errors/E04006)
+- [Bird E04011](https://bird.com/docs/api/errors/E04011)
 
 As the database owner, preview the actual eligible audience before enabling mail:
 

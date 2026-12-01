@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  ScanBarcode,
   ChevronDown,
   LogOut,
 } from 'lucide-react';
@@ -13,7 +12,6 @@ interface DashboardHeaderProps {
   sidebarOpen: boolean;
   onOpenSidebar: () => void;
   onOpenSearch: () => void;
-  onOpenScanner: () => void;
   onNavigate: (route: string) => void;
 }
 
@@ -21,7 +19,6 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   sidebarOpen,
   onOpenSidebar,
   onOpenSearch,
-  onOpenScanner,
   onNavigate,
 }) => {
   const { currentUser, hasPermission, signOut } = useInventoryStore();
@@ -71,16 +68,6 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
 
         {/* Right action tools */}
         <div className="flex items-center gap-2 sm:gap-3">
-          {/* Barcode Quick Scan Trigger */}
-          <button
-            onClick={onOpenScanner}
-            title="Scan Barcode with Camera"
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-800 border border-slate-700/80 text-slate-300 hover:text-white text-xs font-medium transition cursor-pointer"
-          >
-            <ScanBarcode className="w-4 h-4 text-cyan-400" />
-            <span className="hidden sm:inline">Scan Barcode</span>
-          </button>
-
           {/* PWA / Android APK button */}
           <PWAInstallButton compact={true} />
 

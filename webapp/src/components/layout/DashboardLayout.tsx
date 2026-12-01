@@ -93,7 +93,6 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
           sidebarOpen={sidebarOpen}
           onOpenSidebar={() => setSidebarOpen(true)}
           onOpenSearch={() => setSearchOpen(true)}
-          onOpenScanner={() => setScannerOpen(true)}
           onNavigate={onNavigate}
         />
 

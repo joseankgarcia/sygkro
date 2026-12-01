@@ -13,8 +13,10 @@ import {
   Role,
   InventoryReasonCode,
 } from '@/types/inventory';
-import { inventoryWriter, resolveProduct, databaseMessage, type ProductWriteData, type SaveResult } from '@/lib/supabase/inventoryPersistence';
+import { inventoryWriter, resolveProduct, databaseMessage, type ProductWriteData, type SaveResult, type ProductAuditInput, type InventoryMovementInput } from '@/lib/supabase/inventoryPersistence';
 import { getSupabaseClient, isSupabaseConfigured, supabaseConfigurationError } from '@/lib/supabase/client';
+import { parseCSVRecords } from '@/lib/validation/csv';
+import { productSchema } from '@/lib/validation/schemas';
 
 interface InventoryStoreContextType {
   // State
@@ -37,24 +39,12 @@ interface InventoryStoreContextType {
   permissions: string[];
   hasPermission: (permission: string) => boolean;
   signOut: () => Promise<void>;
-  addProduct: (product: ProductWriteData) => Promise<SaveResult>;
-  updateProduct: (id: string, product: ProductWriteData) => Promise<SaveResult>;
+  addProduct: (product: ProductWriteData, audit?: ProductAuditInput) => Promise<SaveResult>;
+  updateProduct: (id: string, product: ProductWriteData, audit?: ProductAuditInput) => Promise<SaveResult>;
   archiveProduct: (id: string) => Promise<SaveResult>;
   deleteProduct: (id: string) => Promise<SaveResult>;
 
-  recordMovement: (data: {
-    product_id: string;
-    movement_type: MovementType;
-    quantity: number;
-    reason: string;
-    reason_code: InventoryReasonCode;
-    reference?: string;
-    counted_by_name?: string;
-    reverses_event_id?: string;
-    inventory_date?: string;
-    location_id: string;
-    uom_id: number;
-  }) => Promise<SaveResult>;
+  recordMovement: (data: InventoryMovementInput) => Promise<SaveResult>;
 
   initiateTransfer: (data: {
     product_id: string;
@@ -63,6 +53,7 @@ interface InventoryStoreContextType {
     destination_location_id: string;
     quantity: number;
     reason: string;
+    request_id?: string;
   }) => Promise<SaveResult>;
 
   completeTransfer: (id: string) => Promise<SaveResult>;
@@ -90,11 +81,12 @@ interface InventoryStoreContextType {
   updateOrganization: (data: Partial<Organization>) => void;
 
   exportToCSV: (filteredProducts?: Product[]) => void;
-  importFromCSV: (csvContent: string) => {
+  importFromCSV: (csvContent: string, audit: ProductAuditInput) => Promise<{
     success: boolean;
     importedCount: number;
+    updatedCount: number;
     errors: string[];
-  };
+  }>;
   resetToDemoData: () => void;
   resetToSeedData: () => void;
 }
@@ -411,17 +403,23 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
       setProducts(mappedProducts);
       setUsers(mappedUsers);
       setCurrentUser(mappedCurrentUser);
+      const actorNames = new Map([...mappedUsers, mappedCurrentUser].map(user =>
+        [user.id, [user.first_name, user.last_name].filter(Boolean).join(' ').trim() || undefined]));
       const mappedMovements: InventoryMovement[] = ([...(eventsResult.data ?? [])] as any[])
         .sort((a, b) => String(b.recorded_at ?? '').localeCompare(String(a.recorded_at ?? '')))
         .map((row: any) => {
         const eventType = String(row.event_type ?? '').toUpperCase();
+        const reasonCode = row.reason_code as InventoryReasonCode | undefined;
         let movementType: MovementType;
         switch (eventType) {
+          case 'INITIAL':
+            movementType = 'initial';
+            break;
           case 'RECEIVE':
-            movementType = 'stock_in';
+            movementType = reasonCode === 'return' ? 'return' : 'stock_in';
             break;
           case 'ISSUE':
-            movementType = 'stock_out';
+            movementType = reasonCode === 'damage' ? 'damaged' : reasonCode === 'loss' ? 'lost' : 'stock_out';
             break;
           case 'COUNT':
             movementType = 'adjustment';
@@ -438,11 +436,6 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
           id: String(row.event_id),
           organization_id: '',
           product_id: String(row.product_id),
-          product_name: String(
-            row.product_name_snapshot
-              ?? mappedProducts.find((product) => product.id === String(row.product_id))?.name
-              ?? `Product #${row.product_id}`
-          ),
           uom_id: Number(row.uom_id),
           quantity_delta: quantityDelta,
           location_id: String(row.location_id),
@@ -457,12 +450,20 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
           inventory_date: row.inventory_date ?? undefined,
           counted_by_name: row.counted_by_name ?? undefined,
           reverses_event_id: row.reverses_event_id ?? undefined,
+          product_name: row.product_name_snapshot ?? row.product_name
+            ?? mappedProducts.find(product => product.id === String(row.product_id))?.name,
+          product_name_is_current: !row.product_name_snapshot && !row.product_name
+            && Boolean(mappedProducts.find(product => product.id === String(row.product_id))?.name),
+          product_sku: row.product_sku ?? catalogue.get(row.product_id)?.sku,
+          initials: row.recorded_by_initials ?? row.initials ?? undefined,
+          reference_type: row.reference_type ?? undefined,
           reference: row.reference ?? undefined,
           recorded_by_initials: row.recorded_by_initials ?? undefined,
           performed_by: row.recorded_by ?? undefined,
-          performer_name: row.recorded_by === currentAccessResult.data.user_id
-            ? String(currentAccessResult.data.display_name ?? currentAccessResult.data.email ?? row.recorded_by)
-            : row.recorded_by ?? 'System',
+          performer_name: row.actor_name ?? actorNames.get(row.recorded_by)
+            ?? (row.recorded_by === currentAccessResult.data.user_id
+              ? String(currentAccessResult.data.display_name ?? currentAccessResult.data.email ?? row.recorded_by)
+              : row.recorded_by ?? 'System'),
           created_at: String(row.recorded_at ?? row.inventory_date ?? ''),
         } as InventoryMovement;
       });
@@ -600,29 +601,17 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
     } catch (error) { return { success: false, error: databaseMessage(error) }; }
     finally { saving.current = false; }
   };
-  const addProduct = (data: ProductWriteData) => write('products.write', writer => writer.saveProduct(data));
-  const updateProduct = (key: string, data: ProductWriteData) => write('products.write', writer => {
+  const addProduct = (data: ProductWriteData, audit?: ProductAuditInput) => write('products.write', writer => writer.saveProduct(data, undefined, audit));
+  const updateProduct = (key: string, data: ProductWriteData, audit?: ProductAuditInput) => write('products.write', writer => {
     const original = resolveProduct(products, key);
     if (!original) throw new Error('Select an exact inventory position before editing.');
     if (data.status && data.status !== original.status && !hasPermission('products.archive')) throw new Error('Permission denied: products.archive is required.');
-    return writer.saveProduct({ ...original, ...data }, original);
+    return writer.saveProduct({ ...original, ...data }, original, audit);
   });
   const archiveProduct = (id: string) => write('products.archive', writer => writer.archive(id));
   // Safe soft deletion, preserving catalogue and immutable inventory history.
   const deleteProduct = archiveProduct;
-  const recordMovement = (data: {
-    product_id: string;
-    location_id: string;
-    uom_id: number;
-    movement_type: MovementType;
-    quantity: number;
-    reason: string;
-    reason_code: InventoryReasonCode;
-    reference?: string;
-    counted_by_name?: string;
-    reverses_event_id?: string;
-    inventory_date?: string;
-  }) => {
+  const recordMovement = (data: InventoryMovementInput) => {
     const permission = data.movement_type === 'adjustment' ? 'inventory.count'
       : ['stock_in', 'return'].includes(data.movement_type) ? 'inventory.receive' : 'inventory.issue';
     return write(permission, writer => {
@@ -632,7 +621,7 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
       return writer.movement(data);
     });
   };
-  const initiateTransfer = (data: { product_id: string; uom_id: number; source_location_id: string; destination_location_id: string; quantity: number; reason: string }) => write('inventory.transfer', writer => {
+  const initiateTransfer = (data: { product_id: string; uom_id: number; source_location_id: string; destination_location_id: string; quantity: number; reason: string; request_id?: string }) => write('inventory.transfer', writer => {
     const position = products.find(p => p.id === data.product_id && p.location_id === data.source_location_id && p.uom_id === data.uom_id);
     if (!position || position.status !== 'active') throw new Error('Active source inventory position not found.');
     return writer.transfer(data);
@@ -820,23 +809,197 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
     [enrichedProducts, categories, locations]
   );
 
-  /*
-   * Keep the current function signature so existing pages compile, but do not
-   * silently import inventory into browser-only state. Real imports must go
-   * through the Supabase product + inventory event workflow.
-   */
-  const importFromCSV = useCallback(
-    (_csvContent: string) => {
+  const importFromCSV = useCallback(async (csvContent: string, audit: ProductAuditInput) => {
+    const errors: string[] = [];
+    if (!audit.initials?.trim() || !audit.reason?.trim()) {
       return {
         success: false,
         importedCount: 0,
-        errors: [
-          'CSV import is disabled until it is connected to the Supabase product and inventory event workflow.',
-        ],
+        updatedCount: 0,
+        errors: ['Account initials and an import reason are required to record the inventory audit.'],
       };
-    },
-    []
-  );
+    }
+    const parsed = parseCSVRecords(csvContent);
+    if (parsed.error) return { success: false, importedCount: 0, updatedCount: 0, errors: [parsed.error] };
+    if (parsed.rows.length < 2) {
+      return { success: false, importedCount: 0, updatedCount: 0, errors: ['CSV must include a header row and at least one product row.'] };
+    }
+
+    const headerRow = parsed.rows[0].map((header) => header.trim().toLowerCase());
+    const duplicateHeaders = headerRow.filter((header, index) => header && headerRow.indexOf(header) !== index);
+    if (duplicateHeaders.length > 0) {
+      return { success: false, importedCount: 0, updatedCount: 0, errors: [`Duplicate CSV header(s): ${[...new Set(duplicateHeaders)].join(', ')}.`] };
+    }
+
+    const skuIndex = headerRow.indexOf('sku');
+    const nameIndex = headerRow.indexOf('product name') >= 0 ? headerRow.indexOf('product name') : headerRow.indexOf('name');
+    if (skuIndex < 0 || nameIndex < 0) {
+      const missing = [
+        ...(skuIndex < 0 ? ['"SKU"'] : []),
+        ...(nameIndex < 0 ? ['"Product Name"'] : []),
+      ];
+      return { success: false, importedCount: 0, updatedCount: 0, errors: [`Missing required CSV header(s): ${missing.join(' and ')}.`] };
+    }
+
+    const column = (name: string) => headerRow.indexOf(name.toLowerCase());
+    const readCell = (row: string[], index: number) => index < 0 ? '' : (row[index] ?? '').trim();
+    const dataRows = parsed.rows.slice(1);
+    const lastRowBySku = new Map<string, number>();
+    dataRows.forEach((row, index) => {
+      const sku = readCell(row, skuIndex).toUpperCase();
+      if (sku) lastRowBySku.set(sku, index);
+    });
+    const importedProducts: Array<{ rowNumber: number; product: Partial<Product>; original?: Product }> = [];
+
+    const parseAmount = (value: string, label: string, decimals: number, fallback = 0) => {
+      if (!value) return fallback;
+      if (!/^\d+(?:\.\d+)?$/.test(value)) {
+        if (label === 'Quantity') {
+          throw new Error(`Quantity "${value}" must be a number only; put the unit in the separate Unit column (for example, Quantity 50 and Unit Cases).`);
+        }
+        throw new Error(`${label} "${value}" must be a nonnegative number.`);
+      }
+      const amount = Number(value);
+      if (!Number.isFinite(amount) || Number(amount.toFixed(decimals)) !== amount) {
+        throw new Error(`${label} supports at most ${decimals} decimal places.`);
+      }
+      if (label === 'Quantity' && amount > 999999999.999) {
+        throw new Error('Quantity exceeds the maximum of 999999999.999.');
+      }
+      return amount;
+    };
+
+    for (const [index, row] of dataRows.entries()) {
+      const rowNumber = index + 2;
+      const sku = readCell(row, skuIndex).toUpperCase();
+      if (sku && lastRowBySku.get(sku) !== index) continue;
+      if (row.length !== headerRow.length) {
+        errors.push(`Row ${rowNumber}: expected ${headerRow.length} columns but found ${row.length}.`);
+        continue;
+      }
+
+      const name = readCell(row, nameIndex);
+      if (!sku) {
+        errors.push(`Row ${rowNumber}: SKU is required.`);
+        continue;
+      }
+
+      try {
+        const existingPositions = products.filter((product) => product.sku.trim().toUpperCase() === sku);
+        const locationValue = readCell(row, column('location'));
+        const location = locationValue
+          ? locations.find((item) => item.code.toLowerCase() === locationValue.toLowerCase() || item.name.toLowerCase() === locationValue.toLowerCase())
+          : undefined;
+        if (locationValue && !location) throw new Error(`Location "${locationValue}" was not found; use an existing location code or name.`);
+        if (existingPositions.length > 0 && !location) {
+          throw new Error('An existing SKU must include its Location so the correct inventory position can be updated.');
+        }
+        const unitValue = readCell(row, column('unit'));
+        let original: Product | undefined;
+        if (existingPositions.length > 0) {
+          const matchingPositions = existingPositions.filter((product) =>
+            product.location_id === location?.id &&
+            (!unitValue || product.unit.toLowerCase() === unitValue.toLowerCase())
+          );
+          if (matchingPositions.length !== 1) {
+            throw new Error(`SKU "${sku}" does not identify exactly one inventory position at "${locationValue}"${unitValue ? ` with unit "${unitValue}"` : ''}; check the Location and Unit columns.`);
+          }
+          original = matchingPositions[0];
+        }
+
+        const quantityValue = readCell(row, column('quantity'));
+        const quantity = quantityValue
+          ? parseAmount(quantityValue, 'Quantity', 3)
+          : original?.quantity ?? 0;
+        if (quantity > 0 && !location) throw new Error('A location is required when importing a positive initial quantity.');
+        const openingReference = readCell(row, column('opening stock reference'))
+          || readCell(row, column('reference'))
+          || readCell(row, column('po/reference'));
+        if (!original && quantity > 0 && !openingReference) {
+          throw new Error('Positive opening stock requires a PO or reference number in the Opening Stock Reference column.');
+        }
+        if (openingReference.length > 120) {
+          throw new Error('Opening stock references must be 120 characters or fewer.');
+        }
+        const costValue = readCell(row, column('cost'));
+        const sellingPriceValue = readCell(row, column('selling price'));
+        const cost = costValue ? parseAmount(costValue, 'Cost', 2) : original?.cost ?? 0;
+        const sellingPrice = sellingPriceValue ? parseAmount(sellingPriceValue, 'Selling Price', 2) : original?.selling_price ?? 0;
+
+        const categoryValue = readCell(row, column('category'));
+        const category = categoryValue
+          ? categories.find((item) => item.name.toLowerCase() === categoryValue.toLowerCase())
+          : undefined;
+        if (categoryValue && !category) throw new Error(`Category "${categoryValue}" was not found.`);
+
+        const barcodeValue = readCell(row, column('barcode'));
+        const product: ProductWriteData = original ? {
+          ...original,
+          sku,
+          name,
+          barcode: barcodeValue || original.barcode || '',
+          category_id: category?.id || original.category_id || '',
+          quantity,
+          inventory_change_reason: audit.reason,
+          cost,
+          selling_price: sellingPrice,
+        } : {
+          sku,
+          name,
+          barcode: barcodeValue,
+          category_id: category?.id || '',
+          location_id: location?.id || '',
+          quantity,
+          initial_stock_reference: openingReference,
+          inventory_change_reason: audit.reason,
+          unit: unitValue || 'units',
+          cost,
+          selling_price: sellingPrice,
+          reorder_level: 0,
+          reorder_quantity: 1,
+          status: 'active' as const,
+        };
+        const validation = original
+          ? productSchema.pick({ sku: true, name: true }).safeParse(product)
+          : productSchema.safeParse(product);
+        if (!validation.success) {
+          throw new Error(validation.error.issues.map((issue) => issue.message).join(' '));
+        }
+        importedProducts.push({ rowNumber, product, original });
+      } catch (error) {
+        errors.push(`Row ${rowNumber}: ${error instanceof Error ? error.message : 'Invalid product data.'}`);
+      }
+    }
+
+    if (importedProducts.length === 0) {
+      return { success: false, importedCount: 0, updatedCount: 0, errors: errors.length ? errors : ['No products were found to import.'] };
+    }
+
+    let importedCount = 0;
+    let updatedCount = 0;
+    const result = await write('products.write', async (writer) => {
+      for (const { rowNumber, product, original } of importedProducts) {
+        const saved = await writer.saveProduct(product, original, { ...audit, source: 'import' }, false);
+        if (!saved.success) errors.push(`Row ${rowNumber}: ${saved.error || 'Product could not be saved.'}`);
+        else if (original) updatedCount += 1;
+        else importedCount += 1;
+      }
+
+      let warning: string | undefined;
+      if (importedCount + updatedCount > 0) {
+        try {
+          await loadSupabaseData(true);
+        } catch (error) {
+          warning = `Processed ${importedCount + updatedCount} product(s), but inventory could not be refreshed. Reload before making further changes. ${databaseMessage(error)}`;
+        }
+      }
+      return { success: true, warning };
+    });
+
+    if (!result.success) errors.push(result.error || 'CSV import failed.');
+    if (result.warning) errors.push(result.warning);
+    return { success: result.success && errors.length === 0, importedCount, updatedCount, errors };
+  }, [products, categories, locations, loadSupabaseData, write]);
 
   /*
    * Demo resets are intentionally disabled. This prevents INITIAL_PRODUCTS,

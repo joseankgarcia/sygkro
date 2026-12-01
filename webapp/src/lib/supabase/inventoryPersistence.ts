@@ -1,5 +1,32 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { Product, Location, MovementType, InventoryReasonCode } from '@/types/inventory';
+import type { Product, Location, MovementType, InventoryReasonCode, InventoryEventSource } from '@/types/inventory';
+
+export interface ProductAuditInput {
+  initials?: string;
+  reason?: string;
+  requestId?: string;
+  source?: InventoryWriteSource;
+}
+
+export type InventoryWriteSource = Exclude<InventoryEventSource, 'system' | 'legacy'>;
+
+export interface InventoryMovementInput {
+  product_id: string;
+  location_id: string;
+  uom_id: number;
+  movement_type: MovementType;
+  quantity: number;
+  reason: string;
+  reference?: string;
+  reference_type?: 'purchase_order' | 'other' | 'adjustment';
+  reason_code: InventoryReasonCode;
+  counted_by_name?: string;
+  reverses_event_id?: string;
+  inventory_date?: string;
+  initials?: string;
+  request_id?: string;
+  source?: InventoryWriteSource;
+}
 
 export interface SaveResult {
   success: boolean;
@@ -35,7 +62,7 @@ export function databaseMessage(error: unknown) {
   const e = error as { code?: string; message?: string };
   const message = `${e?.code ? `${e.code}: ` : ''}${e?.message || 'Database request failed.'}`;
   return e?.code === 'PGRST202' || e?.code === 'PGRST204'
-    ? `${message} Apply the Phase 1 persistence migration and all inventory-ledger migrations, including 20261130115500_inventory_ledger_signature_reference.sql, then reload this Supabase project's API schema cache; no local fallback was used.` : message;
+    ? `${message} Apply the Phase 1, WBS 3.6, and inventory-ledger migrations, including 20261130115500_inventory_ledger_signature_reference.sql and 20261130123000_inventory_ledger_rpc_reconciliation.sql, then reload this Supabase project's API schema cache; no local fallback was used.` : message;
 }
 
 export async function saveAndRefresh(write: () => PromiseLike<{ error: unknown; data?: any }>, refresh: () => Promise<void>): Promise<SaveResult> {
@@ -77,11 +104,15 @@ export function locationPayload(p: Partial<Location>) {
 
 export function inventoryWriter(client: SupabaseClient, refresh: () => Promise<void>) {
   return {
-    saveProduct: (product: ProductWriteData, original?: Product) => saveAndRefresh(() => client.rpc('save_product_with_inventory', {
+    saveProduct: (product: ProductWriteData, original?: Product, audit?: ProductAuditInput, refreshAfterWrite = true) => saveAndRefresh(() => client.rpc('save_product_with_inventory', {
       p_product: productPayload(product),
       p_product_id: original?.id ?? null,
       p_original_position: original ? { location_id: original.location_id || null, uom_id: original.uom_id, quantity: original.quantity } : null,
-    }), refresh),
+      p_initials: audit?.initials?.trim() || null,
+      p_reason: audit?.reason?.trim() || null,
+      p_request_id: audit?.requestId ?? crypto.randomUUID(),
+      p_source: audit?.source ?? 'manual_ui',
+    }), refreshAfterWrite ? refresh : async () => {}),
     archive: (id: string) => saveAndRefresh(() => client.from('products').update({ is_active: false, lifecycle_status: 'archived' })
       .eq('product_id', id).select('product_id').single(), refresh),
     addLocation: (p: Partial<Location>) => saveAndRefresh(() => client.from('locations').insert({ ...locationPayload(p), location_type: 'storage' })
@@ -97,56 +128,52 @@ export function inventoryWriter(client: SupabaseClient, refresh: () => Promise<v
       .update({ category_name: p.name.trim(), description: p.description?.trim() || null }).eq('category_id', id).select('category_id').single(), refresh),
     deactivateCategory: (id: string) => saveAndRefresh(() => client.from('categories').update({ is_active: false })
       .eq('category_id', id).select('category_id').single(), refresh),
-    movement: (data: {
-      product_id: string;
-      location_id: string;
-      uom_id: number;
-      movement_type: MovementType;
-      quantity: number;
-      reason: string;
-      reason_code: InventoryReasonCode;
-      reference?: string;
-      counted_by_name?: string;
-      reverses_event_id?: string;
-      inventory_date?: string;
-    }) => {
-      const qty = validateQuantity(data.quantity, data.movement_type === 'adjustment');
-      if (!['stock_in', 'stock_out', 'return', 'damaged', 'lost', 'adjustment'].includes(data.movement_type)) throw new Error('Use the transfer operation for transfers; this movement type is unsupported.');
-      if (!data.reason.trim()) throw new Error('Provide notes explaining this inventory entry.');
+    movement: (data: InventoryMovementInput) => {
+      const isAdjustment = data.movement_type === 'adjustment';
+      const quantity = validateQuantity(data.quantity, isAdjustment);
+      if (!['stock_in', 'stock_out', 'return', 'damaged', 'lost', 'adjustment'].includes(data.movement_type)) {
+        throw new Error('Use the transfer operation for transfers; this movement type is unsupported.');
+      }
+      const reason = data.reason.trim();
+      const initials = data.initials?.trim();
+      const reference = data.reference?.trim();
+      if (!reason || reason.length > 500) throw new Error('Enter a reason of 1 to 500 characters.');
+      if ((isAdjustment && !initials) || (initials && initials.length > 12)) throw new Error('Enter initials of 1 to 12 characters.');
+      if (data.reference_type === 'purchase_order' && (data.movement_type !== 'stock_in' || !reference)) {
+        throw new Error('Enter a PO (Purchase Order) reference for stock received against a purchase order.');
+      }
       if (!['physical_count', 'receiving', 'issue', 'damage', 'loss', 'return', 'correction', 'other'].includes(data.reason_code)) {
         throw new Error('Choose a valid reason code for this inventory entry.');
       }
-      if (data.reason_code === 'correction' && (data.movement_type !== 'adjustment' || !data.reverses_event_id)) {
+      if (data.reason_code === 'correction' && (!isAdjustment || !data.reverses_event_id)) {
         throw new Error('Corrections must be physical counts linked to an original ledger event.');
       }
       if (data.reason_code !== 'correction' && data.reverses_event_id) {
         throw new Error('Only correction entries can link to an earlier ledger event.');
       }
-      if (data.counted_by_name && data.movement_type !== 'adjustment') {
+      if (data.counted_by_name && !isAdjustment) {
         throw new Error('Counted-by information only applies to physical counts.');
       }
       return saveAndRefresh(() => client.rpc('record_inventory_movement', {
-        p_product_id: data.product_id,
-        p_location_id: data.location_id,
-        p_uom_id: data.uom_id,
-        p_movement_type: data.movement_type,
-        p_quantity: qty,
+        p_product_id: data.product_id, p_location_id: data.location_id, p_uom_id: data.uom_id,
+        p_movement_type: data.movement_type, p_quantity: quantity, p_reason: reason,
         p_reason_code: data.reason_code,
-        p_reference: data.reference?.trim() || null,
-        p_notes: data.reason.trim(),
-        p_counted_by_name: data.counted_by_name?.trim() || null,
-        p_reverses_event_id: data.reverses_event_id || null,
-        p_inventory_date: data.inventory_date || null,
+        p_reference: reference || null, p_reference_type: data.reference_type ?? null,
+        p_initials: initials || null, p_counted_by_name: data.counted_by_name?.trim() || null,
+        p_reverses_event_id: data.reverses_event_id ?? null,
+        p_inventory_date: data.inventory_date ?? null,
+        p_request_id: data.request_id ?? crypto.randomUUID(),
+        p_source: data.source ?? 'manual_ui',
       }), refresh);
     },
-    transfer: (data: { product_id: string; uom_id: number; source_location_id: string; destination_location_id: string; quantity: number; reason: string }) => {
+    transfer: (data: { product_id: string; uom_id: number; source_location_id: string; destination_location_id: string; quantity: number; reason: string; request_id?: string }) => {
       validateQuantity(data.quantity);
       if (data.source_location_id === data.destination_location_id) throw new Error('Choose a different destination location.');
       if (typeof data.reason !== 'string' || !data.reason.trim() || data.reason.trim().length > 500) throw new Error('Provide a reason of 1 to 500 characters for this transfer.');
       return saveAndRefresh(() => client.rpc('transfer_inventory', {
         p_product_id: data.product_id, p_uom_id: data.uom_id,
         p_from_location_id: data.source_location_id, p_to_location_id: data.destination_location_id,
-        p_quantity: data.quantity, p_notes: data.reason.trim(),
+        p_quantity: data.quantity, p_notes: data.reason.trim(), p_request_id: data.request_id ?? crypto.randomUUID(),
       }), refresh);
     },
   };

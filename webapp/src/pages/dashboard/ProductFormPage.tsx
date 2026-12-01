@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import { accountInitials, InventoryAuditFields, referenceLimit, submissionId } from './inventoryAuditFields';
+import React, { useRef, useState, useEffect } from 'react';
 import {
   ArrowLeft,
   Package,
@@ -52,6 +53,9 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
     inventory_change_reason: '',
   });
 
+  const [auditAttempted, setAuditAttempted] = useState(false);
+  const pendingSave = useRef<{ payload: string; id: string } | null>(null);
+  const saving = useRef(false);
   const [isSaving, setIsSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [globalError, setGlobalError] = useState<string | null>(null);
@@ -116,7 +120,7 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSaving) return;
+    if (saving.current) return;
     if (isEditing && !existingProduct) { setGlobalError('Select an exact inventory position from the inventory list before editing.'); return; }
     setErrors({});
     setGlobalError(null);
@@ -157,10 +161,19 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
       return;
     }
 
+    setAuditAttempted(true);
+    const signedInitials = accountInitials(currentUser.first_name, currentUser.last_name);
+    const reason = result.data.inventory_change_reason?.trim() || '';
+    if ((!isEditing || hasInventoryChange) && !signedInitials) return;
+    if ((hasOpeningStock || hasInventoryMutation) && !reason) return;
+
+    saving.current = true;
     setIsSaving(true);
     try {
+      const audit = { initials: signedInitials, reason: hasOpeningStock || hasInventoryMutation ? reason : undefined };
+      const requestId = submissionId(pendingSave, { editProductId, data: result.data, audit });
       if (isEditing && editProductId) {
-        const res = await updateProduct(editProductId, result.data);
+        const res = await updateProduct(editProductId, result.data, { ...audit, requestId });
         if (res.success) {
           if (res.warning) alert(res.warning);
           onNavigate(res.product ? `/dashboard/inventory/${positionKey(res.product)}` : '/dashboard/inventory');
@@ -168,7 +181,7 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
           setGlobalError(res.error || 'Failed to update product');
         }
       } else {
-        const res = await addProduct(result.data);
+        const res = await addProduct(result.data, { initials: signedInitials, requestId });
         if (res.success) {
           if (res.warning) alert(res.warning);
           onNavigate(res.product ? `/dashboard/inventory/${positionKey(res.product)}` : '/dashboard/inventory');
@@ -176,7 +189,10 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
           setGlobalError(res.error || 'Failed to save product');
         }
       }
-    } finally { setIsSaving(false); }
+    } finally {
+      saving.current = false;
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -344,18 +360,24 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
             {/* Quantity */}
             <div>
               <label className="block font-medium text-secondary mb-1">
-                Initial Stock <span className="text-accent">*</span>
+                {isEditing ? 'Stock Quantity' : 'Initial Stock'} <span className="text-accent">*</span>
               </label>
               <input
                 type="number"
                 min={0}
-                step="0.5"
+                step="0.001"
                 value={formData.quantity}
                 onChange={(e) => handleChange('quantity', e.target.value)}
                 className="w-full rounded-lg bg-control-inset border border-border px-3 py-2 text-sm font-mono text-on-control"
               />
               {errors.quantity && <p className="text-[11px] text-danger mt-1">{errors.quantity}</p>}
             </div>
+
+            {(!isEditing || hasInventoryChange) && (
+              <div className="col-span-2 md:col-span-5 grid gap-3 sm:grid-cols-2">
+                <InventoryAuditFields prefix="product-audit" initials={accountInitials(currentUser.first_name, currentUser.last_name)} attempted={auditAttempted} />
+              </div>
+            )}
 
             {/* Unit */}
             <div>
@@ -421,7 +443,7 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
                 </label>
                 <input
                   type="text"
-                  maxLength={150}
+                  maxLength={referenceLimit}
                   value={formData.initial_stock_reference}
                   onChange={(e) => handleChange('initial_stock_reference', e.target.value)}
                   placeholder="e.g. PO-1042"

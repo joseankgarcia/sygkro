@@ -44,7 +44,7 @@ test('zero counts and three-decimal quantities validate without truncation', () 
   assert.throws(() => validateQuantity(0));
 });
 test('the entire existing product form goes to one transactional RPC without discarded values', async () => {
-  const f = fixture(); const result = await f.writer.saveProduct(product);
+  const f = fixture(); const result = await f.writer.saveProduct(product, undefined, { initials: 'JL', requestId: 'request' });
   assert.equal(result.success, true);
   assert.deepEqual(f.calls, [{
     rpc: 'save_product_with_inventory',
@@ -52,6 +52,10 @@ test('the entire existing product form goes to one transactional RPC without dis
       p_product: { ...product, initial_stock_reference: null, inventory_change_reason: null },
       p_product_id: null,
       p_original_position: null,
+      p_initials: 'JL',
+      p_reason: null,
+      p_request_id: 'request',
+      p_source: 'manual_ui',
     },
   }]);
   assert.deepEqual(result.position, { product_id: 'p', location_id: 'south', uom_id: 2 });
@@ -101,48 +105,80 @@ test('manual movements send structured audit metadata to the transactional RPC',
     const f = fixture();
     await f.writer.movement({
       product_id: 'p', location_id: 'south', uom_id: 2, movement_type, quantity: 1.125,
-      reason: ' count ', reason_code, reference: ' ref ', inventory_date: '2026-11-30',
+      reason: ' count ', reason_code, reference: ' ref ', inventory_date: '2026-11-30', request_id: 'request',
     });
     assert.deepEqual(f.calls[0], {
       rpc: 'record_inventory_movement',
       args: {
         p_product_id: 'p', p_location_id: 'south', p_uom_id: 2, p_movement_type: movement_type,
-        p_quantity: 1.125, p_reason_code: reason_code, p_reference: 'ref', p_notes: 'count',
-        p_counted_by_name: null, p_reverses_event_id: null, p_inventory_date: '2026-11-30',
+        p_quantity: 1.125, p_reason: 'count', p_reason_code: reason_code, p_reference: 'ref',
+        p_reference_type: null, p_initials: null, p_counted_by_name: null, p_reverses_event_id: null,
+        p_inventory_date: '2026-11-30', p_request_id: 'request', p_source: 'manual_ui',
       },
     });
     assert.equal(f.reads(), 1);
   }
+});
+test('purchase-order receipts and imported movements retain their reference source', async () => {
+  const f = fixture();
+  await f.writer.movement({
+    product_id: 'p', location_id: 'south', uom_id: 2, movement_type: 'stock_in',
+    quantity: 2, reason: 'Received against PO', reason_code: 'receiving',
+    reference: 'PO-1042', reference_type: 'purchase_order', source: 'import', request_id: 'request',
+  });
+  assert.equal(f.calls[0].args.p_reference, 'PO-1042');
+  assert.equal(f.calls[0].args.p_reference_type, 'purchase_order');
+  assert.equal(f.calls[0].args.p_source, 'import');
 });
 test('audited count writes preserve zero and decimal quantities plus counted-by metadata', async () => {
   for (const quantity of [0, 12.375]) {
     const f = fixture();
     await f.writer.movement({
       product_id: 'p', location_id: 'south', uom_id: 2, movement_type: 'adjustment',
-      quantity, reason: 'Count', reason_code: 'physical_count', counted_by_name: 'Taylor',
+      quantity, reason: 'Count', reason_code: 'physical_count', initials: 'TS',
+      counted_by_name: 'Taylor', inventory_date: '2026-11-30', request_id: 'request',
     });
     assert.deepEqual(f.calls[0], {
       rpc: 'record_inventory_movement',
       args: {
         p_product_id: 'p', p_location_id: 'south', p_uom_id: 2, p_movement_type: 'adjustment',
-        p_quantity: quantity, p_reason_code: 'physical_count', p_reference: null, p_notes: 'Count',
-        p_counted_by_name: 'Taylor', p_reverses_event_id: null, p_inventory_date: null,
+        p_quantity: quantity, p_reason: 'Count', p_reason_code: 'physical_count', p_reference: null,
+        p_reference_type: null, p_initials: 'TS', p_counted_by_name: 'Taylor',
+        p_reverses_event_id: null, p_inventory_date: '2026-11-30', p_request_id: 'request',
+        p_source: 'manual_ui',
       },
     });
   }
+});
+test('manual counts require a meaningful reason and initials, including for zero counts', async () => {
+  const f = fixture();
+  const count = { product_id: 'p', location_id: 'south', uom_id: 2, movement_type: 'adjustment',
+    quantity: 0, reference: ' Count sheet ', request_id: 'request', reason_code: 'physical_count' };
+  assert.throws(() => f.writer.movement({ ...count, reason: ' \t\n', initials: 'JL' }), /reason/);
+  assert.throws(() => f.writer.movement({ ...count, reason: 'Physical count' }), /initials/);
+  assert.throws(() => f.writer.movement({ ...count, movement_type: 'stock_out', quantity: 1,
+    reason: 'Dispatch', reference_type: 'purchase_order' }), /purchase order/);
+  assert.deepEqual(f.calls, []);
+  await f.writer.movement({ ...count, reason: ' Physical count ', initials: ' JL ' });
+  assert.deepEqual(f.calls[0].args, {
+    p_product_id: 'p', p_location_id: 'south', p_uom_id: 2, p_movement_type: 'adjustment', p_quantity: 0,
+    p_reason: 'Physical count', p_reason_code: 'physical_count', p_reference: 'Count sheet',
+    p_reference_type: null, p_initials: 'JL', p_counted_by_name: null, p_reverses_event_id: null,
+    p_inventory_date: null, p_request_id: 'request', p_source: 'manual_ui',
+  });
 });
 test('corrections require an original event link and remain count-based', async () => {
   const f = fixture();
   await f.writer.movement({
     product_id: 'p', location_id: 'south', uom_id: 2, movement_type: 'adjustment',
-    quantity: 8, reason: 'Correcting a miscount', reason_code: 'correction', reverses_event_id: 'event-1',
+    quantity: 8, reason: 'Correcting a miscount', reason_code: 'correction', reverses_event_id: 'event-1', initials: 'JL',
   });
   assert.equal(f.calls[0].rpc, 'record_inventory_movement');
   assert.equal(f.calls[0].args.p_reverses_event_id, 'event-1');
   assert.equal(f.calls[0].args.p_reason_code, 'correction');
   assert.throws(() => f.writer.movement({
     product_id: 'p', location_id: 'south', uom_id: 2, movement_type: 'adjustment',
-    quantity: 8, reason: 'Correction missing link', reason_code: 'correction',
+    quantity: 8, reason: 'Correction missing link', reason_code: 'correction', initials: 'JL',
   }), /physical counts linked/);
   assert.throws(() => f.writer.movement({
     product_id: 'p', location_id: 'south', uom_id: 2, movement_type: 'stock_in',
@@ -150,8 +186,11 @@ test('corrections require an original event link and remain count-based', async 
   }), /physical counts linked/);
 });
 test('transfer RPC preserves source, destination and UOM and never emits an unpaired direct transfer', async () => {
-  const f = fixture(); await f.writer.transfer({ product_id: 'p', uom_id: 2, source_location_id: 'south', destination_location_id: 'north', quantity: 0.125, reason: 'Moving to a new storage area' });
-  assert.deepEqual(f.calls, [{ rpc: 'transfer_inventory', args: { p_product_id: 'p', p_uom_id: 2, p_from_location_id: 'south', p_to_location_id: 'north', p_quantity: 0.125, p_notes: 'Moving to a new storage area' } }]);
+  const f = fixture(); await f.writer.transfer({ product_id: 'p', uom_id: 2, source_location_id: 'south', destination_location_id: 'north', quantity: 0.125, reason: 'Moving to a new storage area', request_id: 'request' });
+  assert.deepEqual(f.calls, [{ rpc: 'transfer_inventory', args: {
+    p_product_id: 'p', p_uom_id: 2, p_from_location_id: 'south', p_to_location_id: 'north',
+    p_quantity: 0.125, p_request_id: 'request', p_notes: 'Moving to a new storage area',
+  } }]);
   assert.throws(() => f.writer.transfer({ product_id: 'p', uom_id: 2, source_location_id: 'south', destination_location_id: 'north', quantity: 0.125, reason: ' ' }), /reason of 1 to 500 characters/);
   assert.throws(() => f.writer.movement({ movement_type: 'transfer', quantity: 1 }), /transfer operation/);
 });
@@ -162,7 +201,7 @@ test('RLS/database failures and transport failures do not report success or refe
   }
 });
 test('missing RPC/schema errors identify the unapplied migration instead of using memory fallback', () => {
-  assert.match(databaseMessage({ code: 'PGRST202', message: 'Function not found' }), /20261130115500_inventory_ledger_signature_reference\.sql/);
+  assert.match(databaseMessage({ code: 'PGRST202', message: 'Function not found' }), /Apply the Phase 1, WBS 3.6, and inventory-ledger migrations/);
   assert.match(databaseMessage({ code: 'PGRST204', message: 'Column not found' }), /schema cache/);
 });
 test('a committed write with a failed read warns explicitly and is never repeated', async () => {

@@ -41,23 +41,23 @@ BEGIN
     VALUES ('TEST_' || marker,'Test stock room ' || marker,'storage') RETURNING location_id INTO location_uuid;
   INSERT INTO public.products(product_name,sku,default_uom_id,reorder_level,reorder_quantity)
     VALUES ('Test cups ' || marker,'TEST_' || marker,unit_id,10,20) RETURNING product_id INTO product_uuid;
-  INSERT INTO public.inventory_events(product_id,location_id,uom_id,event_type,quantity_delta)
-    VALUES (product_uuid,location_uuid,unit_id,'INITIAL',12);
+  INSERT INTO public.inventory_events(product_id,location_id,uom_id,event_type,quantity_delta,notes,reference)
+    VALUES (product_uuid,location_uuid,unit_id,'INITIAL',12,'Fixture opening stock','FIXTURE-OPEN');
   SELECT inventory_level_id INTO level_uuid FROM public.inventory_levels
     WHERE product_id = product_uuid AND location_id = location_uuid AND uom_id = unit_id;
   PERFORM public.reconcile_shortages();
   SELECT count(*) INTO n FROM public.shortage_episodes WHERE inventory_level_id = level_uuid;
   IF n <> 0 THEN RAISE EXCEPTION 'Healthy stock must not create an episode'; END IF;
 
-  INSERT INTO public.inventory_events(product_id,location_id,uom_id,event_type,quantity_delta)
-    VALUES (product_uuid,location_uuid,unit_id,'ISSUE',-3);
+  INSERT INTO public.inventory_events(product_id,location_id,uom_id,event_type,quantity_delta,notes)
+    VALUES (product_uuid,location_uuid,unit_id,'ISSUE',-3,'Fixture issue');
   PERFORM public.reconcile_shortages();
   SELECT episode_id INTO first_episode FROM public.shortage_episodes WHERE inventory_level_id = level_uuid AND resolved_at IS NULL;
   SELECT notification_id INTO job_id FROM public.shortage_notifications WHERE episode_id = first_episode AND recipient_user_id = manager_id;
   IF job_id IS NULL THEN RAISE EXCEPTION 'Ledger-driven shortage must create a job'; END IF;
   PERFORM public.reconcile_shortages();
-  INSERT INTO public.inventory_events(product_id,location_id,uom_id,event_type,quantity_delta)
-    VALUES (product_uuid,location_uuid,unit_id,'ISSUE',-1);
+  INSERT INTO public.inventory_events(product_id,location_id,uom_id,event_type,quantity_delta,notes)
+    VALUES (product_uuid,location_uuid,unit_id,'ISSUE',-1,'Fixture issue');
   PERFORM public.reconcile_shortages();
   SELECT count(*) INTO n FROM public.shortage_notifications WHERE episode_id = first_episode;
   IF n <> recipient_total THEN RAISE EXCEPTION 'Each eligible mailbox needs exactly one delivery per episode'; END IF;
@@ -88,20 +88,20 @@ BEGIN
   SELECT count(*) INTO n FROM public.claim_shortage_notification(job_id);
   IF n <> 0 THEN RAISE EXCEPTION 'Delivered jobs must be terminal'; END IF;
 
-  INSERT INTO public.inventory_events(product_id,location_id,uom_id,event_type,quantity_delta)
-    VALUES (product_uuid,location_uuid,unit_id,'RECEIVE',10);
+  INSERT INTO public.inventory_events(product_id,location_id,uom_id,event_type,quantity_delta,notes)
+    VALUES (product_uuid,location_uuid,unit_id,'RECEIVE',10,'Fixture restock');
   PERFORM public.reconcile_shortages();
   IF NOT EXISTS (SELECT 1 FROM public.shortage_episodes WHERE episode_id = first_episode AND resolved_at IS NOT NULL) THEN
     RAISE EXCEPTION 'Restocking must resolve the first episode';
   END IF;
-  INSERT INTO public.inventory_events(product_id,location_id,uom_id,event_type,quantity_delta)
-    VALUES (product_uuid,location_uuid,unit_id,'ISSUE',-9);
+  INSERT INTO public.inventory_events(product_id,location_id,uom_id,event_type,quantity_delta,notes)
+    VALUES (product_uuid,location_uuid,unit_id,'ISSUE',-9,'Fixture issue');
   PERFORM public.reconcile_shortages();
   SELECT qn.notification_id INTO next_job_id FROM public.shortage_notifications qn JOIN public.shortage_episodes e USING(episode_id)
     WHERE e.inventory_level_id = level_uuid AND e.resolved_at IS NULL AND qn.recipient_user_id = manager_id;
   IF next_job_id IS NULL OR next_job_id = job_id THEN RAISE EXCEPTION 'A new shortage after recovery must create a new logical send'; END IF;
-  INSERT INTO public.inventory_events(product_id,location_id,uom_id,event_type,quantity_delta)
-    VALUES (product_uuid,location_uuid,unit_id,'RECEIVE',10);
+  INSERT INTO public.inventory_events(product_id,location_id,uom_id,event_type,quantity_delta,notes)
+    VALUES (product_uuid,location_uuid,unit_id,'RECEIVE',10,'Fixture restock');
   PERFORM public.reconcile_shortages();
   IF NOT EXISTS (SELECT 1 FROM public.shortage_notifications WHERE notification_id = next_job_id AND status = 'cancelled') THEN
     RAISE EXCEPTION 'A shortage resolved before sending must cancel its pending email';

@@ -14,6 +14,8 @@ async function compile(path, stubs = {}) {
   return module.exports;
 }
 const persistence = await compile('../src/lib/supabase/inventoryPersistence.ts');
+const csv = await compile('../src/lib/validation/csv.ts');
+const schemas = await compile('../src/lib/validation/schemas.ts');
 
 // Run actual provider callbacks with deterministic state, without effects,
 // browser/network access, React internals, or any database mutation.
@@ -36,10 +38,12 @@ async function fixture(role = 'manager', pageCap = Infinity) {
     : role === 'guest' ? ['inventory.read', 'products.read', 'locations.read']
     : ['inventory.read', 'inventory.history', 'products.read', 'products.write', 'inventory.count', 'inventory.receive', 'inventory.issue', 'inventory.transfer', 'locations.read', ...(role === 'admin' ? ['products.archive', 'locations.manage'] : [])];
   const positions = [
-    { id: 'p', name: 'Cups', sku: 'CUP', quantity: 10, location_id: 'north', uom_id: 1, status: 'active' },
-    { id: 'p', name: 'Cups', sku: 'CUP', quantity: 2.5, location_id: 'south', uom_id: 2, status: 'active' },
+    { id: 'p', name: 'Cups', sku: 'CUP', quantity: 10, location_id: 'north', uom_id: 1, unit: 'CASE', status: 'active' },
+    { id: 'p', name: 'Cups', sku: 'CUP', quantity: 2.5, location_id: 'south', uom_id: 2, unit: 'EACH', status: 'active' },
   ];
-  const host = hookHost({ 1: permissions, 3: { id: 'user', role, status: 'active' }, 7: positions, 11: true });
+  const host = hookHost({ 1: permissions, 3: { id: 'user', role, status: 'active' },
+    6: [{ id: 'north', name: 'North', code: 'N' }, { id: 'south', name: 'South', code: 'S' }],
+    7: positions, 11: true });
   const calls = []; let failReads = false;
   const tables = {
     products: [{ product_id: 'p', product_name: 'Cups', sku: 'CUP', barcode: '123', description: 'Catalogue description', default_uom_id: 1, is_active: true, lifecycle_status: 'active', cost: 1.25, selling_price: 2.5, notes: 'Keep dry', reorder_level: 10, reorder_quantity: 20 }],
@@ -69,6 +73,7 @@ async function fixture(role = 'manager', pageCap = Infinity) {
   const { InventoryStoreProvider } = await compile('../src/lib/store/inventoryStore.tsx', {
     react: host.hooks, '@/lib/supabase/inventoryPersistence': persistence,
     '@/lib/supabase/client': { getSupabaseClient: () => client, isSupabaseConfigured: true, supabaseConfigurationError: 'Not configured' },
+    '@/lib/validation/csv': csv, '@/lib/validation/schemas': schemas,
   });
   return { render: () => host.render(InventoryStoreProvider, { children: null }).props.value, calls, tables, failReads(value) { failReads = value; } };
 }
@@ -127,6 +132,67 @@ test('the store exposes persisted audit metadata and absolute physical counts', 
   assert.equal(movement.reverses_event_id, 'old-event');
   assert.equal(movement.performed_by, 'user');
 });
+test('CSV import updates an existing SKU at the selected location and records its count', async () => {
+  const f = await fixture();
+  const csv = 'SKU,Product Name,Location,Quantity,Unit,Cost,Selling Price\nCUP,Updated Cups,S,3,EACH,2,4';
+  const result = await f.render().importFromCSV(csv, { initials: 'JL', reason: 'CSV stock count' });
+  assert.equal(result.success, true, result.errors.join('; '));
+  assert.equal(result.importedCount, 0);
+  assert.equal(result.updatedCount, 1);
+  const save = f.calls.find(call => call.rpc === 'save_product_with_inventory');
+  assert.ok(save);
+  assert.equal(save.args.p_product.name, 'Updated Cups');
+  assert.equal(save.args.p_product.location_id, 'south');
+  assert.equal(save.args.p_product.quantity, 3);
+  assert.equal(save.args.p_original_position.quantity, 2.5);
+  assert.equal(save.args.p_original_position.uom_id, 2);
+  assert.equal(save.args.p_initials, 'JL');
+  assert.equal(save.args.p_reason, 'CSV stock count');
+});
+test('CSV import uses the last occurrence of a repeated SKU', async () => {
+  const f = await fixture();
+  const csv = 'SKU,Product Name,Location,Quantity,Unit,Cost,Selling Price,Opening Stock Reference\nNEW-1,Old name,N,1,CASE,1,2,PO-1001\nNEW-1,Latest name,N,2,CASE,3,4,PO-1002';
+  const result = await f.render().importFromCSV(csv, { initials: 'JL', reason: 'CSV stock count' });
+  assert.equal(result.success, true, result.errors.join('; '));
+  assert.equal(result.importedCount, 1);
+  assert.equal(result.updatedCount, 0);
+  const saves = f.calls.filter(call => call.rpc === 'save_product_with_inventory');
+  assert.equal(saves.length, 1);
+  assert.equal(saves[0].args.p_product.name, 'Latest name');
+  assert.equal(saves[0].args.p_product.quantity, 2);
+  assert.equal(saves[0].args.p_product.initial_stock_reference, 'PO-1002');
+  assert.equal(saves[0].args.p_source, 'import');
+});
+test('CSV import explains that quantity and unit belong in separate columns', async () => {
+  const f = await fixture();
+  const result = await f.render().importFromCSV('SKU,Product Name,Location,Quantity\nNEW-1,Paper Plates,N,50 Cases', { initials: 'JL', reason: 'CSV stock count' });
+  assert.equal(result.importedCount, 0);
+  assert.ok(result.errors.some(error => /Quantity "50 Cases".*separate Unit column/i.test(error)));
+  assert.equal(f.calls.some(call => call.rpc === 'save_product_with_inventory'), false);
+});
+test('CSV import saves new SKUs through the product and initial inventory workflow', async () => {
+  const f = await fixture();
+  const csv = 'SKU,Product Name,Location,Quantity,Unit,Cost,Selling Price,Opening Stock Reference\nNEW-1,"New, product",N,2.5,CASE,1.25,2.50,PO-1042';
+  const result = await f.render().importFromCSV(csv, { initials: 'JL', reason: 'CSV stock count' });
+  assert.equal(result.success, true, result.errors.join('; '));
+  assert.equal(result.importedCount, 1);
+  const save = f.calls.find(call => call.rpc === 'save_product_with_inventory');
+  assert.ok(save);
+  assert.equal(save.args.p_product.sku, 'NEW-1');
+  assert.equal(save.args.p_product.location_id, 'north');
+  assert.equal(save.args.p_product.quantity, 2.5);
+  assert.equal(save.args.p_product.unit, 'CASE');
+  assert.equal(save.args.p_product.initial_stock_reference, 'PO-1042');
+  assert.equal(save.args.p_source, 'import');
+});
+test('CSV import rejects positive opening stock without its source reference before writing', async () => {
+  const f = await fixture();
+  const csv = 'SKU,Product Name,Location,Quantity,Unit\nNEW-1,Paper Plates,N,5,CASE';
+  const result = await f.render().importFromCSV(csv, { initials: 'JL', reason: 'Opening stock count' });
+  assert.equal(result.success, false);
+  assert.ok(result.errors.some(error => /Positive opening stock requires a PO or reference number/i.test(error)));
+  assert.equal(f.calls.some(call => call.rpc === 'save_product_with_inventory'), false);
+});
 test('server retains stock access while metadata, units, deletion and IAM permissions are absent', async () => {
   const f = await fixture('server');
   let store = f.render();
@@ -146,6 +212,7 @@ test('server retains stock access while metadata, units, deletion and IAM permis
       quantity: movement_type === 'adjustment' ? 0 : 0.125,
       reason: 'Server stock operation',
       reason_code: movement_type === 'adjustment' ? 'physical_count' : movement_type === 'stock_in' ? 'receiving' : 'issue',
+      initials: 'SO',
     });
     assert.equal(result.success, true, result.error);
     store = f.render();
@@ -231,14 +298,39 @@ for (const [page, kind] of [['CategoriesPage', 'category'], ['LocationsPage', 'l
 test('product form awaits the write before navigation and preserves entered fields on failure', async () => {
   let release; const pending = new Promise(resolve => { release = resolve; }); const navigation = [];
   const draft = { name: 'Cups', sku: 'CUP', unit: 'EACH', quantity: 0, cost: 0, selling_price: 0, reorder_level: 10, reorder_quantity: 20, status: 'active' };
-  const host = hookHost({ 0: draft });
+  const host = hookHost({ 0: draft, 1: 'JL' });
   const store = { products: [], categories: [], suppliers: [], locations: [], currentUser: { role: 'admin', first_name: 'Admin' }, hasPermission: () => true, addProduct: () => pending };
   const { ProductFormPage } = await compile('../src/pages/dashboard/ProductFormPage.tsx', { react: host.hooks,
     '@/lib/store/inventoryStore': { useInventoryStore: () => store }, '@/lib/supabase/inventoryPersistence': persistence,
-    '@/lib/validation/schemas': await compile('../src/lib/validation/schemas.ts') });
+    '@/lib/validation/schemas': await compile('../src/lib/validation/schemas.ts'),
+    './inventoryAuditFields': await compile('../src/pages/dashboard/inventoryAuditFields.tsx') });
   const props = { onNavigate: path => navigation.push(path) };
   const promise = findForm(host.render(ProductFormPage, props)).props.onSubmit({ preventDefault() {} });
   assert.deepEqual(navigation, []);
   release({ success: false, error: 'PGRST202: migration missing' }); await promise;
-  assert.deepEqual(navigation, []); assert.equal(host.state[0], draft); assert.match(host.state[3], /migration missing/);
+  assert.deepEqual(navigation, []); assert.equal(host.state[0], draft); assert.ok(Object.values(host.state).includes('PGRST202: migration missing'));
+});
+
+test('ledger reload retains historical snapshots, actor and adjustment details per position', async () => {
+  const f = await fixture();
+  f.tables.inventory_events.push({
+    event_id: 'count', product_id: 'p', location_id: 'south', uom_id: 2, event_type: 'COUNT',
+    quantity_delta: -1, quantity_before: 3.5, quantity_after: 2.5, notes: 'Shelf count',
+    reference: 'Sheet 2', reference_type: 'adjustment', initials: 'JL', recorded_by: 'user',
+    actor_name: 'Jane Lee', product_name: 'Original cups', product_sku: 'OLD',
+    recorded_at: '2026-11-23T16:00:00Z',
+  }, { event_id: 'older', product_id: 'p', location_id: 'north', uom_id: 1, event_type: 'INITIAL' });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await f.render().reloadInventory();
+    const [count, older] = f.render().movements;
+    assert.deepEqual([count.product_name, count.product_sku, count.location_id, count.uom_id,
+      count.reason, count.reference, count.reference_type, count.initials, count.performed_by,
+      count.performer_name, count.created_at], ['Original cups', 'OLD', 'south', 2, 'Shelf count',
+      'Sheet 2', 'adjustment', 'JL', 'user', 'Jane Lee', '2026-11-23T16:00:00Z']);
+    assert.equal(count.product_name_is_current, false);
+    assert.equal(older.product_name, 'Cups');
+    assert.equal(older.product_name_is_current, true);
+    assert.equal(older.movement_type, 'initial');
+    assert.equal(older.initials, undefined);
+  }
 });

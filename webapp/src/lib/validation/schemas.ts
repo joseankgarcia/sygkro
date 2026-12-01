@@ -17,7 +17,7 @@ export const productSchema = z.object({
   status: z.enum(['active', 'archived', 'discontinued']),
   image_url: z.string().url('Must be a valid URL').optional().or(z.literal('')),
   notes: z.string().max(1000).optional().or(z.literal('')),
-  initial_stock_reference: z.string().max(150).optional().or(z.literal('')),
+  initial_stock_reference: z.string().max(120).optional().or(z.literal('')),
   inventory_change_reason: z.string().max(500).optional().or(z.literal('')),
 });
 
@@ -30,7 +30,7 @@ export const stockMovementSchema = z.object({
   location_id: z.string().optional().or(z.literal('')),
   destination_location_id: z.string().optional().or(z.literal('')),
   reason: z.string().min(3, 'Reason must be at least 3 characters').max(500),
-  reference: z.string().max(150).optional().or(z.literal('')),
+  reference: z.string().max(120).optional().or(z.literal('')),
 });
 
 export type StockMovementFormData = z.infer<typeof stockMovementSchema>;
