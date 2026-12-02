@@ -11,7 +11,6 @@ import {
   BarChart3,
   ShieldCheck,
   Users,
-  Settings,
   AlertTriangle,
   PlusCircle,
   ExternalLink,
@@ -44,7 +43,7 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
   ).length;
 
   const navItems = [
-    { label: 'Dashboard', icon: LayoutDashboard, route: '/dashboard' },
+    { label: 'Dashboard', icon: LayoutDashboard, route: '/' },
     {
       label: 'Inventory',
       icon: Package,
@@ -76,7 +75,6 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
       route: '/dashboard/users',
       permission: 'iam.read',
     },
-    { label: 'Settings', icon: Settings, route: '/dashboard/settings', permission: 'iam.manage' },
   ];
 
   const handleNav = (route: string) => {
@@ -136,8 +134,8 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
             }
 
             const isActive =
-              item.route === '/dashboard'
-                ? currentRoute === '/dashboard'
+              item.route === '/'
+                ? currentRoute === '/' || currentRoute === '/dashboard' || currentRoute === '/dashboard/' || currentRoute === '/dashboardoverview'
                 : currentRoute.startsWith(item.route);
 
             const Icon = item.icon;

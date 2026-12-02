@@ -21,7 +21,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   onOpenSearch,
   onNavigate,
 }) => {
-  const { currentUser, hasPermission, signOut } = useInventoryStore();
+  const { currentUser, signOut } = useInventoryStore();
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
@@ -118,15 +118,6 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                 </div>
 
                 <div className="border-t border-slate-800 mt-2 pt-2">
-                  {hasPermission('iam.manage') && <button
-                    onClick={() => {
-                      onNavigate('/dashboard/settings');
-                      setShowUserMenu(false);
-                    }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs text-slate-300 hover:text-white hover:bg-slate-800 transition"
-                  >
-                    Organization & Supabase Settings
-                  </button>}
                   <button
                     disabled={isSigningOut}
                     onClick={async () => {

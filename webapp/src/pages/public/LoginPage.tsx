@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Boxes, ArrowRight } from 'lucide-react';
 import { useInventoryStore } from '@/lib/store/inventoryStore';
 import { getSupabaseClient, supabaseConfigurationError } from '@/lib/supabase/client';
+import { getHomeDestination } from '@/lib/supabase/homeNavigation';
 
 interface LoginPageProps {
   onNavigate: (route: string) => void;
@@ -31,7 +32,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
       });
       if (authError) throw authError;
       if (!data.session) throw new Error('Sign-in did not return an authenticated session.');
-      onNavigate('/dashboard');
+      onNavigate('/');
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Unable to sign in. Please try again.');
     } finally {
@@ -43,7 +44,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
     <div className="min-h-screen bg-page flex flex-col justify-center py-12 sm:px-6 lg:px-8 text-primary-soft selection:bg-selection selection:text-on-selection">
       <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
         <button
-          onClick={() => onNavigate('/')}
+          onClick={async () => {
+            const destination = await getHomeDestination();
+            if (destination) onNavigate(destination);
+          }}
           className="inline-flex items-center gap-2.5 mx-auto text-center cursor-pointer group mb-2"
         >
           <div className="w-10 h-10 rounded-xl bg-accent-fill/10 border border-accent-border/30 flex items-center justify-center text-accent group-hover:bg-accent-fill/20 transition">

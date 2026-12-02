@@ -52,16 +52,16 @@ test('direct user-management routes and page render deny manager and guest', () 
 });
 
 test('administrative routes use permissions instead of the role label', () => {
-  for (const [route, permission] of [['/dashboard/users', 'iam.read'], ['/dashboard/settings', 'iam.manage'], ['/dashboard/audit', 'audit.read']]) {
+  for (const [route, permission] of [['/dashboard/users', 'iam.read'], ['/dashboard/audit', 'audit.read']]) {
     store('admin');
     assert.ok(!renderLayout(route).includes('PRIVATE CONTENT'));
     store('admin', [permission]);
     assert.ok(renderLayout(route).includes('PRIVATE CONTENT'));
   }
 });
-test('server cannot open product/unit editors, IAM, settings or audit via direct routes', () => {
+test('server cannot open product/unit editors, IAM or audit via direct routes', () => {
   store('server', ['inventory.read', 'inventory.receive', 'inventory.issue', 'inventory.count', 'inventory.transfer']);
-  for (const route of ['/dashboard/inventory/new', '/dashboard/inventory/edit/p~south~2', '/dashboard/users', '/dashboard/settings', '/dashboard/audit']) {
+  for (const route of ['/dashboard/inventory/new', '/dashboard/inventory/edit/p~south~2', '/dashboard/users', '/dashboard/audit']) {
     assert.ok(renderLayout(route).includes('Access denied'), route);
   }
   assert.ok(renderLayout('/dashboard/inventory').includes('PRIVATE CONTENT'));

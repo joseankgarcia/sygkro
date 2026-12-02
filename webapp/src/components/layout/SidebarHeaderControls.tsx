@@ -1,7 +1,8 @@
 import { positionKey } from '@/lib/supabase/inventoryPersistence';
 import React, { useState } from 'react';
-import { Boxes, Search, Bell, Settings, PanelLeftOpen, PanelLeftClose } from 'lucide-react';
+import { Boxes, Search, Bell, PanelLeftOpen, PanelLeftClose } from 'lucide-react';
 import { useInventoryStore } from '@/lib/store/inventoryStore';
+import { getHomeDestination } from '@/lib/supabase/homeNavigation';
 
 interface SidebarHeaderControlsProps {
   sidebarOpen: boolean;
@@ -16,7 +17,7 @@ export const SidebarHeaderControls: React.FC<SidebarHeaderControlsProps> = ({
   onOpenSearch,
   onNavigate,
 }) => {
-  const { products, hasPermission } = useInventoryStore();
+  const { products } = useInventoryStore();
   const [showNotifMenu, setShowNotifMenu] = useState(false);
   const headerActionClass = sidebarOpen
     ? 'p-2 rounded-lg text-sidebar-text hover:text-sidebar-text-active hover:bg-control-hover transition cursor-pointer'
@@ -34,7 +35,10 @@ export const SidebarHeaderControls: React.FC<SidebarHeaderControlsProps> = ({
       <div>
         <button
           type="button"
-          onClick={() => handleNav('/')}
+          onClick={async () => {
+            const destination = await getHomeDestination();
+            if (destination) handleNav(destination);
+          }}
           aria-label="Sygkro home"
           title="Sygkro home"
           className="group cursor-pointer"
@@ -129,15 +133,6 @@ export const SidebarHeaderControls: React.FC<SidebarHeaderControlsProps> = ({
           )}
         </div>
 
-        {hasPermission('iam.manage') && (<button
-          type="button"
-          onClick={() => handleNav('/dashboard/settings')}
-          aria-label="Open settings"
-          title="Open settings"
-          className={headerActionClass}
-        >
-          <Settings className="w-4 h-4" />
-        </button>)}
         <button
           type="button"
           onClick={() => {
