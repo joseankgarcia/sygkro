@@ -408,16 +408,10 @@ export const InventoryListPage: React.FC<InventoryListPageProps> = ({
   };
 
   const downloadSampleTemplate = () => {
-<<<<<<< HEAD
     const sampleCSV = `SKU,Product Name,Barcode,Category,Location,Quantity,Unit,Cost,Selling Price,Opening Stock Reference
 LAP-SAMPLE-01,Dell Latitude 5540,0884116499991,,WH-01,15,units,950.00,1299.00,PO-1001
 MON-SAMPLE-02,HP E27 G5 FHD Monitor,0196786012345,,WH-01,20,units,180.00,249.00,PO-1002
 PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,,WH-01,50,units,22.00,39.99,PO-1003`;
-=======
-    const sampleCSV = `SKU,Product Name,Category,Location,Quantity,Unit,Cost
-PG-0001,Paper Cups,Paper Goods,WH-01,15,Sleeves,5.5
-BEV-0001,Pepsi,Beverage Supplies,WH-01,20,Cases,24.99`;
->>>>>>> ac8874121daa3a1e1069bab8001c07b2d579f0be
 
     const blob = new Blob([sampleCSV], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -1129,11 +1123,7 @@ BEV-0001,Pepsi,Beverage Supplies,WH-01,20,Cases,24.99`;
               <div className="flex items-center justify-between p-3 rounded-lg bg-panel-inset border border-border">
                 <div>
                   <span className="font-semibold text-primary block">Standard Template</span>
-<<<<<<< HEAD
-                  <span className="text-muted text-[11px]">Includes SKU, Name, Location, Quantity, Unit, prices, and opening-stock references</span>
-=======
-                  <span className="text-muted text-[11px]">Includes SKU, Product Name, Category, Location, Quantity, Unit, and Cost</span>
->>>>>>> ac8874121daa3a1e1069bab8001c07b2d579f0be
+                  <span className="text-muted text-[11px]">Includes SKU, Product Name, Barcode, Category, Location, Quantity, Unit, Cost, Selling Price, and Opening Stock Reference</span>
                 </div>
                 <button
                   type="button"
