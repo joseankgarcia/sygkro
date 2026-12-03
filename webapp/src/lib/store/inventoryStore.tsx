@@ -844,10 +844,31 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
     const column = (name: string) => headerRow.indexOf(name.toLowerCase());
     const readCell = (row: string[], index: number) => index < 0 ? '' : (row[index] ?? '').trim();
     const dataRows = parsed.rows.slice(1);
-    const lastRowBySku = new Map<string, number>();
+    const existingSkus = new Set(products.map((product) => product.sku.trim().toUpperCase()));
+    const findLocation = (value: string) => value
+      ? locations.find((item) => item.code.toLowerCase() === value.toLowerCase() || item.name.toLowerCase() === value.toLowerCase())
+      : undefined;
+    const rowPositionKey = (row: string[]) => {
+      const sku = readCell(row, skuIndex).toUpperCase();
+      if (!existingSkus.has(sku)) return JSON.stringify([sku]);
+      const locationValue = readCell(row, column('location'));
+      const location = findLocation(locationValue);
+      const locationKey = location?.id ?? locationValue.toLowerCase();
+      const unitValue = readCell(row, column('unit'));
+      const matchingPositions = products.filter((product) =>
+        product.sku.trim().toUpperCase() === sku &&
+        product.location_id === location?.id &&
+        (!unitValue || product.unit.toLowerCase() === unitValue.toLowerCase())
+      );
+      const unitKey = matchingPositions.length === 1
+        ? `uom:${matchingPositions[0].uom_id ?? matchingPositions[0].unit.toLowerCase()}`
+        : `unit:${unitValue.toLowerCase()}`;
+      return JSON.stringify([sku, locationKey, unitKey]);
+    };
+    const lastRowByPosition = new Map<string, number>();
     dataRows.forEach((row, index) => {
       const sku = readCell(row, skuIndex).toUpperCase();
-      if (sku) lastRowBySku.set(sku, index);
+      if (sku) lastRowByPosition.set(rowPositionKey(row), index);
     });
     const importedProducts: Array<{ rowNumber: number; product: Partial<Product>; original?: Product }> = [];
 
@@ -872,7 +893,9 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
     for (const [index, row] of dataRows.entries()) {
       const rowNumber = index + 2;
       const sku = readCell(row, skuIndex).toUpperCase();
-      if (sku && lastRowBySku.get(sku) !== index) continue;
+      const locationValue = readCell(row, column('location'));
+      const location = findLocation(locationValue);
+      if (sku && lastRowByPosition.get(rowPositionKey(row)) !== index) continue;
       if (row.length !== headerRow.length) {
         errors.push(`Row ${rowNumber}: expected ${headerRow.length} columns but found ${row.length}.`);
         continue;
@@ -886,10 +909,6 @@ export const InventoryStoreProvider: React.FC<{ children: React.ReactNode }> = (
 
       try {
         const existingPositions = products.filter((product) => product.sku.trim().toUpperCase() === sku);
-        const locationValue = readCell(row, column('location'));
-        const location = locationValue
-          ? locations.find((item) => item.code.toLowerCase() === locationValue.toLowerCase() || item.name.toLowerCase() === locationValue.toLowerCase())
-          : undefined;
         if (locationValue && !location) throw new Error(`Location "${locationValue}" was not found; use an existing location code or name.`);
         if (existingPositions.length > 0 && !location) {
           throw new Error('An existing SKU must include its Location so the correct inventory position can be updated.');

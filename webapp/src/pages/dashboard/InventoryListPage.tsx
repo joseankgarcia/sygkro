@@ -408,10 +408,10 @@ export const InventoryListPage: React.FC<InventoryListPageProps> = ({
   };
 
   const downloadSampleTemplate = () => {
-    const sampleCSV = `SKU,Product Name,Barcode,Category,Location,Quantity,Unit,Cost,Selling Price,Opening Stock Reference
-LAP-SAMPLE-01,Dell Latitude 5540,0884116499991,,WH-01,15,units,950.00,1299.00,PO-1001
-MON-SAMPLE-02,HP E27 G5 FHD Monitor,0196786012345,,WH-01,20,units,180.00,249.00,PO-1002
-PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,,WH-01,50,units,22.00,39.99,PO-1003`;
+    const sampleCSV = `SKU,Product Name,Category,Location,Quantity,Unit,Opening Stock Reference
+PPR-NAP-001,2-Ply Paper Napkins,Paper Goods,WH-01,500,packs,PO-1001
+DSP-CUP-002,12 oz Disposable Cups,Disposable Serviceware,WH-01,200,sleeves,PO-1002
+BEV-COF-003,Ground Coffee,Beverage Supplies,WH-01,40,bags,PO-1003`;
 
     const blob = new Blob([sampleCSV], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -1116,14 +1116,14 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,,WH-01,50,units,22.00,39.99,PO
 
             <div className="mt-4 space-y-4 text-xs">
               <p className="text-secondary">
-                New SKUs are added; existing SKUs are updated. Quantity sets the final count at the selected location and is recorded as a count adjustment. A Location is required for existing SKUs and for positive starting stock, and new positive stock requires an Opening Stock Reference. If a SKU repeats in the file, its last row is used.
+                New SKUs are added; existing SKUs are updated. Quantity sets the final count at the selected location and is recorded as a count adjustment. A Location is required for existing SKUs and for positive starting stock, and new positive stock requires an Opening Stock Reference. Existing SKUs can be listed once per location and unit; if that combination repeats, its last row is used. For new SKUs, only the last row is used.
               </p>
 
               {/* Download template */}
               <div className="flex items-center justify-between p-3 rounded-lg bg-panel-inset border border-border">
                 <div>
                   <span className="font-semibold text-primary block">Standard Template</span>
-                  <span className="text-muted text-[11px]">Includes SKU, Product Name, Barcode, Category, Location, Quantity, Unit, Cost, Selling Price, and Opening Stock Reference</span>
+                  <span className="text-muted text-[11px]">Includes SKU, Product Name, Category, Location, Quantity, Unit, and Opening Stock Reference</span>
                 </div>
                 <button
                   type="button"

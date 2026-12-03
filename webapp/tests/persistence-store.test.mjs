@@ -149,9 +149,35 @@ test('CSV import updates an existing SKU at the selected location and records it
   assert.equal(save.args.p_initials, 'JL');
   assert.equal(save.args.p_reason, 'CSV stock count');
 });
+test('CSV import updates repeated SKUs independently at different locations', async () => {
+  const f = await fixture();
+  const csv = 'SKU,Product Name,Location,Quantity,Unit\nCUP,Updated Cups,N,12,CASE\nCUP,Updated Cups,S,4,EACH';
+  const result = await f.render().importFromCSV(csv, { initials: 'JL', reason: 'CSV stock count' });
+  assert.equal(result.success, true, result.errors.join('; '));
+  assert.equal(result.updatedCount, 2);
+  const saves = f.calls.filter(call => call.rpc === 'save_product_with_inventory');
+  assert.deepEqual(saves.map(save => [
+    save.args.p_product.location_id,
+    save.args.p_product.quantity,
+    save.args.p_original_position.quantity,
+  ]), [
+    ['north', 12, 10],
+    ['south', 4, 2.5],
+  ]);
+});
+test('CSV import deduplicates a position when one repeated row omits its unit', async () => {
+  const f = await fixture();
+  const csv = 'SKU,Product Name,Location,Quantity,Unit\nCUP,Earlier Cups,N,11,\nCUP,Latest Cups,N,12,CASE';
+  const result = await f.render().importFromCSV(csv, { initials: 'JL', reason: 'CSV stock count' });
+  assert.equal(result.success, true, result.errors.join('; '));
+  assert.equal(result.updatedCount, 1);
+  const saves = f.calls.filter(call => call.rpc === 'save_product_with_inventory');
+  assert.equal(saves.length, 1);
+  assert.equal(saves[0].args.p_product.quantity, 12);
+});
 test('CSV import uses the last occurrence of a repeated SKU', async () => {
   const f = await fixture();
-  const csv = 'SKU,Product Name,Location,Quantity,Unit,Cost,Selling Price,Opening Stock Reference\nNEW-1,Old name,N,1,CASE,1,2,PO-1001\nNEW-1,Latest name,N,2,CASE,3,4,PO-1002';
+  const csv = 'SKU,Product Name,Location,Quantity,Unit,Cost,Selling Price,Opening Stock Reference\nNEW-1,Old name,N,1,CASE,1,2,PO-1001\nNEW-1,Latest name,S,2,CASE,3,4,PO-1002';
   const result = await f.render().importFromCSV(csv, { initials: 'JL', reason: 'CSV stock count' });
   assert.equal(result.success, true, result.errors.join('; '));
   assert.equal(result.importedCount, 1);
@@ -159,6 +185,7 @@ test('CSV import uses the last occurrence of a repeated SKU', async () => {
   const saves = f.calls.filter(call => call.rpc === 'save_product_with_inventory');
   assert.equal(saves.length, 1);
   assert.equal(saves[0].args.p_product.name, 'Latest name');
+  assert.equal(saves[0].args.p_product.location_id, 'south');
   assert.equal(saves[0].args.p_product.quantity, 2);
   assert.equal(saves[0].args.p_product.initial_stock_reference, 'PO-1002');
   assert.equal(saves[0].args.p_source, 'import');
