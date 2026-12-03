@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import { accountInitials, InventoryAuditFields, inventoryMovementLabel, inventoryReferenceLabel, referenceLimit, submissionId } from './inventoryAuditFields';
+import React, { useRef, useState } from 'react';
 import {
   ArrowLeft,
   Package,
@@ -19,8 +20,15 @@ import {
   X,
   TrendingUp,
 } from 'lucide-react';
+import { positionKey, resolveProduct } from '@/lib/supabase/inventoryPersistence';
 import { useInventoryStore } from '@/lib/store/inventoryStore';
-import { MovementType } from '@/types/inventory';
+import {
+  DEFAULT_INVENTORY_REASON_BY_MOVEMENT,
+  INVENTORY_REASON_CODES_BY_MOVEMENT,
+  INVENTORY_REASON_LABELS,
+  InventoryReasonCode,
+  MovementType,
+} from '@/types/inventory';
 
 interface ProductDetailPageProps {
   productId: string;
@@ -42,6 +50,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     recordMovement,
     initiateTransfer,
     currentUser,
+    hasPermission,
   } = useInventoryStore();
 
   const [activeTab, setActiveTab] = useState<'overview' | 'movements' | 'supplier' | 'audit'>('overview');
@@ -49,18 +58,35 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   // Stock In / Out / Adjust Modal
   const [stockModalOpen, setStockModalOpen] = useState(false);
   const [stockMovementType, setStockMovementType] = useState<MovementType>('stock_in');
+  const [stockReasonCode, setStockReasonCode] = useState<InventoryReasonCode>(DEFAULT_INVENTORY_REASON_BY_MOVEMENT.stock_in);
   const [stockQty, setStockQty] = useState<number>(10);
   const [stockReason, setStockReason] = useState('');
+  const [isPurchaseOrder, setIsPurchaseOrder] = useState(false);
+  const [auditAttempted, setAuditAttempted] = useState(false);
+  const pendingStock = useRef<{ payload: string; id: string } | null>(null);
+  const savingStock = useRef(false);
   const [stockRef, setStockRef] = useState('');
+  const [countedByName, setCountedByName] = useState('');
+  const [reversesEventId, setReversesEventId] = useState('');
+  const [inventoryDate, setInventoryDate] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  });
   const [stockError, setStockError] = useState<string | null>(null);
+  const [isSavingStock, setIsSavingStock] = useState(false);
 
   // Transfer Modal
   const [transferModalOpen, setTransferModalOpen] = useState(false);
   const [transferDestLoc, setTransferDestLoc] = useState('');
   const [transferQty, setTransferQty] = useState<number>(1);
+  const [transferReason, setTransferReason] = useState('');
+  const [transferAuditAttempted, setTransferAuditAttempted] = useState(false);
   const [transferError, setTransferError] = useState<string | null>(null);
+  const pendingTransfer = useRef<{ payload: string; id: string } | null>(null);
+  const savingTransfer = useRef(false);
+  const [isSavingTransfer, setIsSavingTransfer] = useState(false);
 
-  const product = products.find((p) => p.id === productId);
+  const product = resolveProduct(products, productId);
 
   if (!product) {
     return (
@@ -92,51 +118,98 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const isLowStock = product.quantity > 0 && product.quantity <= product.reorder_level;
   const isOutOfStock = product.quantity <= 0;
 
-  const handleStockSubmit = (e: React.FormEvent) => {
+  const handleStockSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingStock.current) return;
     setStockError(null);
-    const res = recordMovement({
+    setAuditAttempted(true);
+    if (!stockReason.trim() || !accountInitials(currentUser.first_name, currentUser.last_name)) return;
+    const purchaseOrder = stockMovementType === 'stock_in' && isPurchaseOrder;
+    if (purchaseOrder && !stockRef.trim()) {
+      setStockError('Enter the PO number.');
+      return;
+    }
+    savingStock.current = true;
+    setIsSavingStock(true);
+    const data = {
       product_id: product.id,
+      location_id: product.location_id!,
+      uom_id: product.uom_id!,
       movement_type: stockMovementType,
       quantity: stockQty,
-      reason: stockReason.trim() || `${stockMovementType.replace('_', ' ')} manual adjustment`,
+      reason: stockReason.trim(),
+      reason_code: stockReasonCode,
       reference: stockRef.trim() || undefined,
-    });
+      counted_by_name: countedByName.trim() || undefined,
+      reverses_event_id: reversesEventId || undefined,
+      inventory_date: inventoryDate,
+      reference_type: purchaseOrder ? 'purchase_order' as const : undefined,
+      initials: accountInitials(currentUser.first_name, currentUser.last_name),
+    };
+    try {
+      const res = await recordMovement({ ...data, request_id: submissionId(pendingStock, data) });
 
-    if (res.success) {
-      setStockModalOpen(false);
-      setStockReason('');
-      setStockRef('');
-    } else {
-      setStockError(res.error || 'Failed to update stock');
+      if (res.success) {
+        if (res.warning) alert(res.warning);
+        setStockModalOpen(false);
+        setStockReason('');
+        setStockRef('');
+        setIsPurchaseOrder(false);
+        setAuditAttempted(false);
+        pendingStock.current = null;
+        setCountedByName('');
+        setReversesEventId('');
+      } else {
+        setStockError(res.error || 'Failed to update stock');
+      }
+    } finally {
+      savingStock.current = false;
+      setIsSavingStock(false);
     }
   };
 
-  const handleTransferSubmit = (e: React.FormEvent) => {
+  const handleTransferSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingTransfer.current) return;
     setTransferError(null);
+    setTransferAuditAttempted(true);
+    if (!transferReason.trim() || !accountInitials(currentUser.first_name, currentUser.last_name)) return;
     if (!location) {
       setTransferError('Product has no initial location set.');
       return;
     }
-    const res = initiateTransfer({
+    savingTransfer.current = true;
+    setIsSavingTransfer(true);
+    const data = {
       product_id: product.id,
+      uom_id: product.uom_id!,
       source_location_id: location.id,
       destination_location_id: transferDestLoc,
       quantity: transferQty,
-    });
+      reason: transferReason.trim(),
+    };
+    try {
+      const res = await initiateTransfer({ ...data, request_id: submissionId(pendingTransfer, data) });
 
-    if (res.success) {
-      setTransferModalOpen(false);
-      onNavigate('/dashboard/transfers');
-    } else {
-      setTransferError(res.error || 'Transfer initiation failed');
+      if (res.success) {
+        if (res.warning) alert(res.warning);
+        pendingTransfer.current = null;
+        setTransferModalOpen(false);
+        onNavigate('/dashboard/transfers');
+      } else {
+        setTransferError(res.error || 'Transfer initiation failed');
+      }
+    } finally {
+      savingTransfer.current = false;
+      setIsSavingTransfer(false);
     }
   };
 
-  const handleArchive = () => {
+  const handleArchive = async () => {
     if (confirm(`Archive ${product.name} (${product.sku})? Inventory history will remain preserved.`)) {
-      archiveProduct(product.id);
+      const result = await archiveProduct(product.id);
+      if (!result.success) { alert(result.error); return; }
+      if (result.warning) alert(result.warning);
       onNavigate('/dashboard/inventory');
     }
   };
@@ -154,11 +227,13 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         </button>
 
         <div className="flex items-center gap-2">
-          {currentUser.role !== 'viewer' && (
+          {(hasPermission('products.write') || hasPermission('inventory.receive') || hasPermission('inventory.issue') || hasPermission('inventory.count') || hasPermission('inventory.transfer')) && (
             <>
               <button
                 onClick={() => {
                   setStockMovementType('stock_in');
+                  setStockReasonCode(DEFAULT_INVENTORY_REASON_BY_MOVEMENT.stock_in);
+                  setReversesEventId('');
                   setStockQty(product.reorder_quantity || 10);
                   setStockModalOpen(true);
                 }}
@@ -169,6 +244,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               <button
                 onClick={() => {
                   setStockMovementType('stock_out');
+                  setStockReasonCode(DEFAULT_INVENTORY_REASON_BY_MOVEMENT.stock_out);
+                  setReversesEventId('');
                   setStockQty(1);
                   setStockModalOpen(true);
                 }}
@@ -188,13 +265,14 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 <span>Transfer</span>
               </button>
               <button
-                onClick={() => onNavigate(`/dashboard/inventory/edit/${product.id}`)}
+                disabled={!hasPermission('products.write')}
+                onClick={() => onNavigate(`/dashboard/inventory/edit/${positionKey(product)}`)}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent-action hover:bg-accent-action-hover text-on-accent text-xs font-semibold transition cursor-pointer"
               >
                 <Edit className="w-3.5 h-3.5" />
                 <span>Edit</span>
               </button>
-              {(currentUser.role === 'admin' || currentUser.role === 'manager') && (
+              {hasPermission('products.archive') && (
                 <button
                   onClick={handleArchive}
                   className="p-1.5 rounded-lg bg-control hover:bg-danger-surface/40 text-muted hover:text-danger-hover border border-border-strong transition cursor-pointer"
@@ -420,47 +498,64 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
       {/* Tab 2: Inventory Movements Ledger */}
       {activeTab === 'movements' && (
-        <div className="rounded-xl bg-card border border-border overflow-hidden text-xs">
-          <table className="w-full text-left border-collapse">
+        <div className="rounded-xl bg-card border border-border overflow-x-auto text-xs focus-visible:outline-2 focus-visible:outline-focus"
+          role="region" aria-label="Product stock ledger" tabIndex={0}>
+          <table className="w-full min-w-[800px] text-left border-collapse">
             <thead>
               <tr className="border-b border-border bg-panel-inset/70 text-muted font-medium">
                 <th className="p-3">Type</th>
+                <th className="p-3">Location</th>
                 <th className="p-3">Qty Change</th>
                 <th className="p-3">Balance</th>
                 <th className="p-3">Reason / Description</th>
-                <th className="p-3">Reference</th>
+                <th className="p-3">PO (Purchase Order) / Reference #</th>
                 <th className="p-3">Recorded By</th>
-                <th className="p-3 text-right">Timestamp</th>
+                <th className="p-3">Initials</th>
+                <th className="p-3 text-right">Recorded / Effective Date</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/60">
               {productMovements.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="p-6 text-center text-muted-subtle">
+                  <td colSpan={9} className="p-6 text-center text-muted-subtle">
                     No movements recorded yet for this product.
                   </td>
                 </tr>
               ) : (
                 productMovements.map((m) => {
-                  const isPositive = m.movement_type === 'stock_in' || m.movement_type === 'return';
+                  const delta = m.quantity_delta ?? m.quantity_after - m.quantity_before;
+                  const movementLocation = locations.find(item => item.id === m.location_id);
                   return (
                     <tr key={m.id} className="hover:bg-card-hover/40 transition">
                       <td className="p-3 capitalize font-medium text-secondary-strong">
-                        {m.movement_type.replace('_', ' ')}
+                        {inventoryMovementLabel(m)}
                       </td>
+                      <td className="p-3 text-secondary">{movementLocation?.name ?? '\u2014'}</td>
                       <td className="p-3 font-mono font-bold">
-                        <span className={isPositive ? 'text-success' : 'text-warning'}>
-                          {isPositive ? `+${m.quantity}` : `-${m.quantity}`}
+                        <span className={delta === 0 ? 'text-muted' : delta > 0 ? 'text-success' : 'text-warning'}>
+                          {delta > 0 ? '+' + delta : delta}
                         </span>
                       </td>
                       <td className="p-3 font-mono text-muted">
                         {m.quantity_before} → <strong className="text-primary">{m.quantity_after}</strong>
                       </td>
-                      <td className="p-3 text-secondary max-w-xs truncate">{m.reason}</td>
-                      <td className="p-3 font-mono text-muted">{m.reference || '—'}</td>
-                      <td className="p-3 text-secondary">{m.performer_name || 'System'}</td>
+                      <td className="p-3 text-secondary max-w-xs">
+                        <p className="font-medium text-secondary-strong">{m.product_name || product.name}</p>
+                        <p className="text-accent-muted">{m.reason_code ? INVENTORY_REASON_LABELS[m.reason_code] : 'Other'}</p>
+                        <p className="truncate">{m.reason}</p>
+                        {m.counted_quantity != null && <p className="text-[10px] text-muted">Count entered: {m.counted_quantity}</p>}
+                        <p className="text-[10px] text-muted-subtle">Source: {m.source || 'system'}</p>
+                        {m.counted_by_name && <p className="text-[10px] text-muted">Counted by: {m.counted_by_name}</p>}
+                        {m.reverses_event_id && <p className="text-[10px] text-warning-muted font-mono">Corrects: {m.reverses_event_id}</p>}
+                      </td>
+                      <td className="p-3 font-mono text-muted">{m.reference ? `${inventoryReferenceLabel(m.reference_type)}: ${m.reference}` : '—'}</td>
+                      <td className="p-3 text-secondary">
+                        {m.performer_name || m.performed_by || 'System'}
+                      </td>
+                      <td className="p-3 text-secondary font-mono">{m.recorded_by_initials ?? m.initials ?? '—'}</td>
                       <td className="p-3 text-right text-muted font-mono">
-                        {new Date(m.created_at).toLocaleDateString()} {new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        <p>{new Date(m.created_at).toLocaleString()}</p>
+                        <p className="text-[10px]">Effective: {m.inventory_date || '—'}</p>
                       </td>
                     </tr>
                   );
@@ -543,7 +638,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           <div className="w-full max-w-md rounded-2xl bg-card border border-border p-5 shadow-2xl text-secondary-strong">
             <div className="flex items-center justify-between border-b border-border pb-3">
               <h3 className="text-base font-semibold text-primary">Record Stock Change</h3>
-              <button onClick={() => setStockModalOpen(false)} className="text-muted hover:text-primary p-1">
+              <button onClick={() => setStockModalOpen(false)} disabled={isSavingStock} className="text-muted hover:text-primary p-1">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -553,7 +648,13 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 <label className="block font-medium text-secondary mb-1">Movement Type</label>
                 <select
                   value={stockMovementType}
-                  onChange={(e) => setStockMovementType(e.target.value as MovementType)}
+                  onChange={e => {
+                    const nextType = e.target.value as MovementType;
+                    setStockMovementType(nextType);
+                    setStockReasonCode(DEFAULT_INVENTORY_REASON_BY_MOVEMENT[nextType]);
+                    setReversesEventId('');
+                    setIsPurchaseOrder(false);
+                  }}
                   className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control"
                 >
                   <option value="stock_in">Stock In (Receive Delivery / Restock)</option>
@@ -561,6 +662,23 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   <option value="adjustment">Physical Count Adjustment (Set Exact Balance)</option>
                   <option value="return">Department / RMA Return</option>
                   <option value="damaged">Scrap Damaged Item</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-medium text-secondary mb-1">Reason Code</label>
+                <select
+                  value={stockReasonCode}
+                  onChange={(e) => {
+                    setStockReasonCode(e.target.value as InventoryReasonCode);
+                    setReversesEventId('');
+                  }}
+                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control"
+                  required
+                >
+                  {INVENTORY_REASON_CODES_BY_MOVEMENT[stockMovementType].map((code) => (
+                    <option key={code} value={code}>{INVENTORY_REASON_LABELS[code]}</option>
+                  ))}
                 </select>
               </div>
 
@@ -573,39 +691,102 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 </div>
                 <input
                   type="number"
-                  min={1}
+                  min={stockMovementType === 'adjustment' ? 0 : 0.5}
+                  step="0.5"
                   value={stockQty}
-                  onChange={(e) => setStockQty(parseInt(e.target.value, 10) || 0)}
+                  onChange={(e) => setStockQty(Number(e.target.value))}
                   className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-sm text-on-control font-mono"
                   required
                 />
               </div>
 
+              <InventoryAuditFields prefix="stock-audit" initials={accountInitials(currentUser.first_name, currentUser.last_name)} attempted={auditAttempted} />
+              {stockMovementType === 'stock_in' && (
+                <label className="flex items-center gap-2 text-secondary">
+                  <input type="checkbox" checked={isPurchaseOrder} onChange={e => setIsPurchaseOrder(e.target.checked)} />
+                  Receive against a PO (Purchase Order)
+                </label>
+              )}
               <div>
-                <label className="block font-medium text-secondary mb-1">Reason / Description</label>
+                <label className="block font-medium text-secondary mb-1">Entry Notes / Explanation</label>
                 <input
                   type="text"
-                  placeholder="e.g. PO delivery, project deployment, cycle count"
+                  placeholder="Briefly explain this inventory entry"
                   value={stockReason}
                   onChange={(e) => setStockReason(e.target.value)}
+                  maxLength={500}
                   className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control"
                   required
                 />
               </div>
 
               <div>
-                <label className="block font-medium text-secondary mb-1">Reference (PO/Ticket #)</label>
+                <label className="block font-medium text-secondary mb-1">Effective Inventory Date</label>
+                <input
+                  type="date"
+                  value={inventoryDate}
+                  onChange={(e) => setInventoryDate(e.target.value)}
+                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control"
+                  required
+                />
+              </div>
+
+              {stockMovementType === 'adjustment' && (
+                <div>
+                  <label className="block font-medium text-secondary mb-1">Counted By (Optional)</label>
+                  <input
+                    type="text"
+                    maxLength={200}
+                    value={countedByName}
+                    onChange={(e) => setCountedByName(e.target.value)}
+                    className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control"
+                  />
+                </div>
+              )}
+
+              {stockReasonCode === 'correction' && (
+                <div>
+                  <label className="block font-medium text-secondary mb-1">Original Ledger Event</label>
+                  <select
+                    value={reversesEventId}
+                    onChange={(e) => setReversesEventId(e.target.value)}
+                    className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control"
+                    required
+                  >
+                    <option value="">Select event to correct...</option>
+                    {productMovements.filter((event) =>
+                      event.location_id === product.location_id &&
+                      event.uom_id === product.uom_id &&
+                      event.movement_type !== 'transfer' &&
+                      !productMovements.some((correction) => correction.reverses_event_id === event.id)
+                    ).map((event) => (
+                      <option key={event.id} value={event.id}>
+                        {new Date(event.created_at).toLocaleString()} · {event.movement_type} · {event.quantity_before}→{event.quantity_after}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label className="block font-medium text-secondary mb-1">
+                  {stockMovementType === 'stock_in' && isPurchaseOrder
+                    ? 'PO (Purchase Order) number (required)'
+                    : 'PO (Purchase Order) / Reference # (Optional)'}
+                </label>
                 <input
                   type="text"
                   placeholder="e.g. PO-9912 or REQ-241"
                   value={stockRef}
                   onChange={(e) => setStockRef(e.target.value)}
+                  required={stockMovementType === 'stock_in' && isPurchaseOrder}
+                  maxLength={referenceLimit}
                   className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control"
                 />
               </div>
 
               {stockError && (
-                <div className="p-2.5 rounded-lg bg-danger-surface/40 border border-danger-border-subtle/60 text-danger-muted flex items-start gap-2">
+                <div role="alert" className="p-2.5 rounded-lg bg-danger-surface/40 border border-danger-border-subtle/60 text-danger-muted flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
                   <span>{stockError}</span>
                 </div>
@@ -614,16 +795,17 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               <div className="flex justify-end gap-2 pt-3 border-t border-border">
                 <button
                   type="button"
-                  onClick={() => setStockModalOpen(false)}
+                  onClick={() => setStockModalOpen(false)} disabled={isSavingStock}
                   className="px-4 py-2 rounded-lg bg-control text-secondary"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
+                  disabled={isSavingStock}
                   className="px-4 py-2 rounded-lg bg-accent-action hover:bg-accent-action-hover font-semibold text-on-accent"
                 >
-                  Confirm Movement
+                  {isSavingStock ? 'Saving...' : 'Confirm Movement'}
                 </button>
               </div>
             </form>
@@ -671,12 +853,29 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 <label className="block font-medium text-secondary mb-1">Quantity to Transfer</label>
                 <input
                   type="number"
-                  min={1}
+                  min={0.001}
+                  step="0.001"
                   max={product.quantity}
                   value={transferQty}
-                  onChange={(e) => setTransferQty(parseInt(e.target.value, 10) || 1)}
+                  onChange={(e) => setTransferQty(Number(e.target.value))}
                   className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-sm text-on-control font-mono"
                   required
+                />
+              </div>
+
+              <InventoryAuditFields prefix="detail-transfer-audit" initials={accountInitials(currentUser.first_name, currentUser.last_name)} attempted={transferAuditAttempted} />
+              <div>
+                <label className="block font-medium text-secondary mb-1">
+                  Reason for Transfer <span className="text-accent">*</span>
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={500}
+                  value={transferReason}
+                  onChange={(e) => setTransferReason(e.target.value)}
+                  placeholder="Explain why this stock is being transferred."
+                  required
+                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control"
                 />
               </div>
 
@@ -697,9 +896,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 </button>
                 <button
                   type="submit"
+                  disabled={isSavingTransfer}
                   className="px-4 py-2 rounded-lg bg-accent-action hover:bg-accent-action-hover font-semibold text-on-accent"
                 >
-                  Initiate Transfer Order
+                  {isSavingTransfer ? 'Saving...' : 'Initiate Transfer Order'}
                 </button>
               </div>
             </form>

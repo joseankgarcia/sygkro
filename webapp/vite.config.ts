@@ -5,6 +5,16 @@ import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
+  console.log('[Build] Supabase validation:', {
+  urlPresent: Boolean(process.env.VITE_SUPABASE_URL),
+  keyPresent: Boolean(process.env.VITE_SUPABASE_PUBLISHABLE_KEY),
+  urlUsesHttps: (
+    process.env.VITE_SUPABASE_URL || ''
+  ).trim().startsWith('https://'),
+  urlContainsPlaceholder: (
+    process.env.VITE_SUPABASE_URL || ''
+  ).includes('your-project'),
+});
   return {
     plugins: [
       react(),
@@ -29,7 +39,8 @@ export default defineConfig(() => {
           // precache glob unexpectedly resolves to zero files.
           runtimeCaching: [
             {
-              urlPattern: /^https?:\/\/.*/i,
+              // Authenticated Supabase responses must never enter a shared cache.
+              urlPattern: ({ url }) => url.origin === self.location.origin,
               handler: 'NetworkFirst',
               options: {
                 cacheName: 'catering-runtime-cache',

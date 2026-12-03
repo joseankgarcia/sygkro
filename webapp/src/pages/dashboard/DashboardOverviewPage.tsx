@@ -1,3 +1,5 @@
+import { inventoryMovementLabel } from './inventoryAuditFields';
+import { positionKey } from '@/lib/supabase/inventoryPersistence';
 import React, { useMemo } from 'react';
 import {
   Package,
@@ -16,13 +18,171 @@ import {
   Layers,
 } from 'lucide-react';
 import { useInventoryStore } from '@/lib/store/inventoryStore';
+import type { InventoryMovement, Product } from '@/types/inventory';
 
 interface DashboardOverviewPageProps {
   onNavigate: (route: string) => void;
 }
 
+interface AttentionNeededPanelProps {
+  lowStock: Product[];
+  outOfStock: Product[];
+  onNavigate: (route: string) => void;
+}
+
+const AttentionNeededPanel: React.FC<AttentionNeededPanelProps> = ({ lowStock, outOfStock, onNavigate }) => (
+  <div className="p-5 rounded-xl bg-card border border-border flex flex-col">
+    <div className="flex items-center justify-between mb-3">
+      <div className="flex items-center gap-2">
+        <AlertTriangle className="w-4 h-4 text-warning" />
+        <h2 className="text-sm font-semibold text-primary">Attention Needed</h2>
+      </div>
+      <span className="text-[11px] px-2 py-0.5 rounded bg-warning-fill/10 text-warning border border-warning-border/20 font-medium">
+        {lowStock.length + outOfStock.length} items
+      </span>
+    </div>
+
+    <div className="flex-1 space-y-2.5 overflow-y-auto max-h-[320px] pr-1">
+      {outOfStock.map((p) => (
+        <div
+          key={positionKey(p)}
+          onClick={() => onNavigate(`/dashboard/inventory/${positionKey(p)}`)}
+          className="p-2.5 rounded-lg bg-danger-surface/20 border border-danger-border-subtle/40 hover:border-danger-border-hover/60 cursor-pointer transition text-xs"
+        >
+          <div className="flex items-center justify-between">
+            <span className="font-mono text-accent-muted font-semibold">{p.sku}</span>
+            <span className="text-[10px] px-1.5 py-0.2 rounded bg-danger-fill/20 text-danger-muted font-medium">
+              0 units
+            </span>
+          </div>
+          <p className="text-secondary-strong font-medium truncate mt-1">{p.name}</p>
+          <p className="text-[11px] text-danger mt-0.5">
+            Out of Stock • Suggested Reorder: {p.reorder_quantity} {p.unit}
+          </p>
+        </div>
+      ))}
+
+      {lowStock.map((p) => (
+        <div
+          key={positionKey(p)}
+          onClick={() => onNavigate(`/dashboard/inventory/${positionKey(p)}`)}
+          className="p-2.5 rounded-lg bg-warning-surface/20 border border-warning-border-subtle/40 hover:border-warning-border-hover/60 cursor-pointer transition text-xs"
+        >
+          <div className="flex items-center justify-between">
+            <span className="font-mono text-accent-muted font-semibold">{p.sku}</span>
+            <span className="text-[10px] px-1.5 py-0.2 rounded bg-warning-fill/20 text-warning-muted font-medium">
+              {p.quantity} {p.unit} left
+            </span>
+          </div>
+          <p className="text-secondary-strong font-medium truncate mt-1">{p.name}</p>
+          <p className="text-[11px] text-metric-detail mt-0.5">
+            Threshold: {p.reorder_level} • Order: +{p.reorder_quantity} {p.unit}
+          </p>
+        </div>
+      ))}
+
+      {lowStock.length === 0 && outOfStock.length === 0 && (
+        <div className="text-center py-12 text-muted-subtle text-xs">
+          All inventory levels exceed minimum reorder safety limits.
+        </div>
+      )}
+    </div>
+
+    <button
+      onClick={() => onNavigate('/dashboard/inventory?filter=low_stock')}
+      className="mt-3 w-full text-center py-2 rounded-lg bg-card-hover hover:bg-control-hover text-xs text-accent font-medium transition"
+    >
+      Review Low Stock Reorder List
+    </button>
+  </div>
+);
+
+interface RecentActivityLedgerPanelProps {
+  movements: InventoryMovement[];
+  products: Product[];
+  onNavigate: (route: string) => void;
+}
+
+const RecentActivityLedgerPanel: React.FC<RecentActivityLedgerPanelProps> = ({
+  movements,
+  products,
+  onNavigate,
+}) => (
+  <div className="p-5 rounded-xl bg-card border border-border">
+    <div className="flex items-center justify-between mb-4">
+      <div className="flex items-center gap-2">
+        <Clock className="w-4 h-4 text-accent" />
+        <h2 className="text-sm font-semibold text-primary">Recent Stock Activity Ledger</h2>
+      </div>
+      <button
+        onClick={() => onNavigate('/dashboard/movements')}
+        className="text-xs text-accent hover:text-accent-hover font-medium"
+      >
+        Full Transaction History
+      </button>
+    </div>
+
+    <div className="divide-y divide-border/80">
+      {movements.slice(0, 5).map((m) => {
+        const product = products.find((p) => p.id === m.product_id && p.location_id === m.location_id && p.uom_id === m.uom_id);
+        const delta = m.quantity_delta ?? m.quantity_after - m.quantity_before;
+        const isPositive = delta > 0;
+        return (
+          <div key={m.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-3">
+              <div
+                className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                  isPositive
+                    ? 'bg-success-fill/15 text-success'
+                    : 'bg-warning-fill/15 text-warning'
+                }`}
+              >
+                {delta === 0 ? null : isPositive ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownRight className="w-4 h-4" />}
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-secondary-strong">
+                    {m.product_sku ?? product?.sku ?? 'Product'}
+                  </span>
+                  <span className="text-muted truncate max-w-xs sm:max-w-md">
+                    {m.product_name ?? product?.name ?? 'Unavailable product'}
+                  </span>
+                </div>
+                <div className="text-[11px] text-muted flex items-center gap-2 mt-0.5">
+                  <span className="capitalize">{inventoryMovementLabel(m)}</span>
+                  <span>•</span>
+                  <span>{m.reason}</span>
+                  {m.performer_name && (
+                    <>
+                      <span>•</span>
+                      <span>by {m.performer_name}</span>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="text-right shrink-0">
+              <span
+                className={`font-mono font-bold text-xs ${
+                  delta === 0 ? 'text-muted' : isPositive ? 'text-success' : 'text-warning'
+                }`}
+              >
+                {isPositive ? '+' + delta : delta}
+              </span>
+              <div className="text-[10px] text-muted">
+                {m.quantity_before} → {m.quantity_after}
+              </div>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  </div>
+);
+
 export const DashboardOverviewPage: React.FC<DashboardOverviewPageProps> = ({ onNavigate }) => {
-  const { products, categories, suppliers, locations, movements, organization } = useInventoryStore();
+  const { products, categories, suppliers, locations, movements, organization, currentUser } = useInventoryStore();
 
   const metrics = useMemo(() => {
     const active = products.filter((p) => p.status === 'active');
@@ -57,6 +217,58 @@ export const DashboardOverviewPage: React.FC<DashboardOverviewPageProps> = ({ on
       categoryStats,
     };
   }, [products, categories]);
+
+  if (currentUser.role === 'server') {
+    return (
+      <div className="space-y-6">
+        <div className="mx-auto max-w-2xl space-y-6 py-8 text-center">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold text-primary tracking-tight">Server Dashboard</h1>
+            <p className="mt-2 text-sm text-muted">
+              Update stock levels for items that need attention or view the full current inventory.
+            </p>
+          </div>
+          <div className="flex flex-col justify-center gap-3 sm:flex-row">
+            <button
+              onClick={() => onNavigate('/dashboard/inventory?filter=low_stock')}
+              className="inline-flex h-11 items-center justify-center rounded-lg bg-accent-action px-5 text-sm font-medium text-on-accent transition hover:bg-accent-action-hover"
+            >
+              Update Inventory
+            </button>
+            <button
+              onClick={() => onNavigate('/dashboard/inventory')}
+              className="inline-flex h-11 items-center justify-center rounded-lg border border-border-strong bg-card-hover px-5 text-sm font-medium text-secondary-strong transition hover:bg-control-hover"
+            >
+              View Current Inventory
+            </button>
+          </div>
+        </div>
+        <AttentionNeededPanel
+          lowStock={metrics.lowStock}
+          outOfStock={metrics.outOfStock}
+          onNavigate={onNavigate}
+        />
+        <RecentActivityLedgerPanel movements={movements} products={products} onNavigate={onNavigate} />
+      </div>
+    );
+  }
+
+  if (currentUser.role === 'guest') {
+    return (
+      <div className="mx-auto max-w-2xl space-y-6 py-8 text-center">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold text-primary tracking-tight">Current Inventory</h1>
+          <p className="mt-2 text-sm text-muted">View the current on-hand inventory.</p>
+        </div>
+        <button
+          onClick={() => onNavigate('/dashboard/inventory')}
+          className="inline-flex h-11 items-center justify-center rounded-lg bg-accent-action px-5 text-sm font-medium text-on-accent transition hover:bg-accent-action-hover"
+        >
+          View Current Inventory
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -233,144 +445,15 @@ export const DashboardOverviewPage: React.FC<DashboardOverviewPageProps> = ({ on
           </div>
         </div>
 
-        {/* Low Stock Watchlist (1 Col) */}
-        <div className="p-5 rounded-xl bg-card border border-border flex flex-col">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-warning" />
-              <h2 className="text-sm font-semibold text-primary">Attention Needed</h2>
-            </div>
-            <span className="text-[11px] px-2 py-0.5 rounded bg-warning-fill/10 text-warning border border-warning-border/20 font-medium">
-              {metrics.lowStock.length + metrics.outOfStock.length} items
-            </span>
-          </div>
-
-          <div className="flex-1 space-y-2.5 overflow-y-auto max-h-[320px] pr-1">
-            {metrics.outOfStock.map((p) => (
-              <div
-                key={p.id}
-                onClick={() => onNavigate(`/dashboard/inventory/${p.id}`)}
-                className="p-2.5 rounded-lg bg-danger-surface/20 border border-danger-border-subtle/40 hover:border-danger-border-hover/60 cursor-pointer transition text-xs"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-accent-muted font-semibold">{p.sku}</span>
-                  <span className="text-[10px] px-1.5 py-0.2 rounded bg-danger-fill/20 text-danger-muted font-medium">
-                    0 units
-                  </span>
-                </div>
-                <p className="text-secondary-strong font-medium truncate mt-1">{p.name}</p>
-                <p className="text-[11px] text-danger mt-0.5">
-                  Out of Stock • Suggested Reorder: {p.reorder_quantity} {p.unit}
-                </p>
-              </div>
-            ))}
-
-            {metrics.lowStock.map((p) => (
-              <div
-                key={p.id}
-                onClick={() => onNavigate(`/dashboard/inventory/${p.id}`)}
-                className="p-2.5 rounded-lg bg-warning-surface/20 border border-warning-border-subtle/40 hover:border-warning-border-hover/60 cursor-pointer transition text-xs"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-accent-muted font-semibold">{p.sku}</span>
-                  <span className="text-[10px] px-1.5 py-0.2 rounded bg-warning-fill/20 text-warning-muted font-medium">
-                    {p.quantity} {p.unit} left
-                  </span>
-                </div>
-                <p className="text-secondary-strong font-medium truncate mt-1">{p.name}</p>
-                <p className="text-[11px] text-metric-detail mt-0.5">
-                  Threshold: {p.reorder_level} • Order: +{p.reorder_quantity} {p.unit}
-                </p>
-              </div>
-            ))}
-
-            {metrics.lowStock.length === 0 && metrics.outOfStock.length === 0 && (
-              <div className="text-center py-12 text-muted-subtle text-xs">
-                All inventory levels exceed minimum reorder safety limits.
-              </div>
-            )}
-          </div>
-
-          <button
-            onClick={() => onNavigate('/dashboard/inventory?filter=low_stock')}
-            className="mt-3 w-full text-center py-2 rounded-lg bg-card-hover hover:bg-control-hover text-xs text-accent font-medium transition"
-          >
-            Review Low Stock Reorder List
-          </button>
-        </div>
+        <AttentionNeededPanel
+          lowStock={metrics.lowStock}
+          outOfStock={metrics.outOfStock}
+          onNavigate={onNavigate}
+        />
       </div>
 
       {/* Recent Inventory Activity Ledger Preview */}
-      <div className="p-5 rounded-xl bg-card border border-border">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2">
-            <Clock className="w-4 h-4 text-accent" />
-            <h2 className="text-sm font-semibold text-primary">Recent Stock Activity Ledger</h2>
-          </div>
-          <button
-            onClick={() => onNavigate('/dashboard/movements')}
-            className="text-xs text-accent hover:text-accent-hover font-medium"
-          >
-            Full Transaction History
-          </button>
-        </div>
-
-        <div className="divide-y divide-border/80">
-          {movements.slice(0, 5).map((m) => {
-            const product = products.find((p) => p.id === m.product_id);
-            const isPositive = m.movement_type === 'stock_in' || m.movement_type === 'return';
-            return (
-              <div key={m.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
-                <div className="flex items-center gap-3">
-                  <div
-                    className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                      isPositive
-                        ? 'bg-success-fill/15 text-success'
-                        : 'bg-warning-fill/15 text-warning'
-                    }`}
-                  >
-                    {isPositive ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownRight className="w-4 h-4" />}
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-secondary-strong">
-                        {product ? product.sku : 'Product'}
-                      </span>
-                      <span className="text-muted truncate max-w-xs sm:max-w-md">
-                        {product?.name || m.reason}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-muted flex items-center gap-2 mt-0.5">
-                      <span className="capitalize">{m.movement_type.replace('_', ' ')}</span>
-                      <span>•</span>
-                      <span>{m.reason}</span>
-                      {m.performer_name && (
-                        <>
-                          <span>•</span>
-                          <span>by {m.performer_name}</span>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="text-right shrink-0">
-                  <span
-                    className={`font-mono font-bold text-xs ${
-                      isPositive ? 'text-success' : 'text-warning'
-                    }`}
-                  >
-                    {isPositive ? `+${m.quantity}` : `-${m.quantity}`}
-                  </span>
-                  <div className="text-[10px] text-muted">
-                    {m.quantity_before} → {m.quantity_after}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+      <RecentActivityLedgerPanel movements={movements} products={products} onNavigate={onNavigate} />
     </div>
   );
 };

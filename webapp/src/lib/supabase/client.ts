@@ -1,8 +1,13 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
 // Retrieve from Vite environment variables
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL || '').trim();
+const supabaseAnonKey = (
+  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY || ''
+).trim();
+
+export const supabaseConfigurationError =
+  'Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY (or VITE_SUPABASE_ANON_KEY) in the build environment, then rebuild the app.';
 
 export const isSupabaseConfigured = Boolean(
   supabaseUrl &&
@@ -37,7 +42,7 @@ export async function checkSupabaseConnection(): Promise<{
   if (!isSupabaseConfigured) {
     return {
       connected: false,
-      message: 'Supabase credentials not set in environment (using local high-fidelity offline store).',
+      message: supabaseConfigurationError,
       url: supabaseUrl || undefined,
     };
   }
@@ -47,16 +52,8 @@ export async function checkSupabaseConnection(): Promise<{
     if (!client) throw new Error('Client creation failed');
     
     // Quick probe query to check connectivity
-    const { error } = await client.from('organizations').select('id').limit(1);
+    const { error } = await client.schema('public').from('inventory_current').select('product_id').limit(1);
     if (error) {
-      // If table doesn't exist yet, it's still connected to Supabase
-      if (error.code === '42P01') {
-        return {
-          connected: true,
-          message: 'Connected to Supabase! (Database tables need migration schema from supabase/migrations).',
-          url: supabaseUrl,
-        };
-      }
       return {
         connected: false,
         message: `Supabase error: ${error.message}`,

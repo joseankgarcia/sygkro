@@ -1,8 +1,9 @@
-export type Role = 'admin' | 'manager' | 'staff' | 'viewer';
+export type Role = 'admin' | 'manager' | 'server' | 'staff' | 'viewer' | 'guest';
 
 export type ProductStatus = 'active' | 'archived' | 'discontinued';
 
 export type MovementType =
+  | 'initial'
   | 'stock_in'
   | 'stock_out'
   | 'adjustment'
@@ -12,6 +13,55 @@ export type MovementType =
   | 'lost';
 
 export type TransferStatus = 'pending' | 'in_transit' | 'completed' | 'cancelled';
+
+export type InventoryReasonCode =
+  | 'physical_count'
+  | 'receiving'
+  | 'issue'
+  | 'damage'
+  | 'loss'
+  | 'return'
+  | 'correction'
+  | 'transfer'
+  | 'initial_stock'
+  | 'other';
+
+export type InventoryEventSource = 'manual_ui' | 'import' | 'integration' | 'system' | 'legacy';
+
+export const INVENTORY_REASON_LABELS: Record<InventoryReasonCode, string> = {
+  physical_count: 'Physical count',
+  receiving: 'Receiving',
+  issue: 'Issue / dispatch',
+  damage: 'Damaged stock',
+  loss: 'Lost stock',
+  return: 'Return',
+  correction: 'Correction',
+  transfer: 'Transfer',
+  initial_stock: 'Initial stock',
+  other: 'Other',
+};
+
+export const INVENTORY_REASON_CODES_BY_MOVEMENT: Record<MovementType, InventoryReasonCode[]> = {
+  initial: ['initial_stock'],
+  stock_in: ['receiving', 'other'],
+  stock_out: ['issue', 'other'],
+  adjustment: ['physical_count', 'correction', 'other'],
+  transfer: ['transfer'],
+  return: ['return', 'other'],
+  damaged: ['damage', 'other'],
+  lost: ['loss', 'other'],
+};
+
+export const DEFAULT_INVENTORY_REASON_BY_MOVEMENT: Record<MovementType, InventoryReasonCode> = {
+  initial: 'initial_stock',
+  stock_in: 'receiving',
+  stock_out: 'issue',
+  adjustment: 'physical_count',
+  transfer: 'transfer',
+  return: 'return',
+  damaged: 'damage',
+  lost: 'loss',
+};
 
 export interface Organization {
   id: string;
@@ -82,6 +132,7 @@ export interface Product {
   category_id?: string;
   supplier_id?: string;
   location_id?: string;
+  uom_id?: number;
   unit: string;
   cost: number;
   selling_price: number;
@@ -95,24 +146,40 @@ export interface Product {
   updated_by?: string;
   created_at: string;
   updated_at: string;
-  
+
   // Joined relation fields for ease of display
   category?: Category;
   supplier?: Supplier;
   location?: Location;
 }
 
+export type InventoryReferenceType = 'initial' | 'adjustment' | 'purchase_order' | 'transfer' | 'other';
+
 export interface InventoryMovement {
   id: string;
   organization_id: string;
   product_id: string;
+  product_name?: string;
+  uom_id?: number;
+  quantity_delta?: number;
+  product_name_is_current?: boolean;
+  product_sku?: string;
+  initials?: string;
+  reference_type?: InventoryReferenceType;
   location_id?: string;
   movement_type: MovementType;
   quantity: number;
+  counted_quantity?: number;
   quantity_before: number;
   quantity_after: number;
   reason: string;
+  reason_code?: InventoryReasonCode;
+  source?: InventoryEventSource;
+  inventory_date?: string;
+  counted_by_name?: string;
+  reverses_event_id?: string;
   reference?: string;
+  recorded_by_initials?: string;
   performed_by?: string;
   performer_name?: string;
   created_at: string;
@@ -126,6 +193,7 @@ export interface InventoryTransfer {
   id: string;
   organization_id: string;
   product_id: string;
+  uom_id?: number;
   source_location_id: string;
   destination_location_id: string;
   quantity: number;

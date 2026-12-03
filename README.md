@@ -1,4 +1,4 @@
 # Sygkro
 Inventory Management System
 
-Main Repo
+Development Repo

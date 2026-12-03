@@ -1,6 +1,8 @@
+import { positionKey } from '@/lib/supabase/inventoryPersistence';
 import React, { useState } from 'react';
-import { Boxes, Search, Bell, Settings, PanelLeftOpen, PanelLeftClose } from 'lucide-react';
+import { Boxes, Search, Bell, PanelLeftOpen, PanelLeftClose } from 'lucide-react';
 import { useInventoryStore } from '@/lib/store/inventoryStore';
+import { getHomeDestination } from '@/lib/supabase/homeNavigation';
 
 interface SidebarHeaderControlsProps {
   sidebarOpen: boolean;
@@ -33,7 +35,10 @@ export const SidebarHeaderControls: React.FC<SidebarHeaderControlsProps> = ({
       <div>
         <button
           type="button"
-          onClick={() => handleNav('/')}
+          onClick={async () => {
+            const destination = await getHomeDestination();
+            if (destination) handleNav(destination);
+          }}
           aria-label="Sygkro home"
           title="Sygkro home"
           className="group cursor-pointer"
@@ -89,9 +94,9 @@ export const SidebarHeaderControls: React.FC<SidebarHeaderControlsProps> = ({
                 ) : (
                   criticalProducts.slice(0, 5).map((p) => (
                     <div
-                      key={p.id}
+                      key={positionKey(p)}
                       onClick={() => {
-                        handleNav(`/dashboard/inventory/${p.id}`);
+                        handleNav(`/dashboard/inventory/${positionKey(p)}`);
                       }}
                       className="p-2 rounded-lg bg-slate-800/60 hover:bg-slate-800 border border-slate-700/50 cursor-pointer text-xs"
                     >
@@ -128,15 +133,6 @@ export const SidebarHeaderControls: React.FC<SidebarHeaderControlsProps> = ({
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => handleNav('/dashboard/settings')}
-          aria-label="Open settings"
-          title="Open settings"
-          className={headerActionClass}
-        >
-          <Settings className="w-4 h-4" />
-        </button>
         <button
           type="button"
           onClick={() => {

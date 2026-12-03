@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["supabase/functions/send-bird-email/handler.ts"],
+  "exclude": [],
+  "compilerOptions": { "types": [], "strict": true, "noEmit": true }
+}

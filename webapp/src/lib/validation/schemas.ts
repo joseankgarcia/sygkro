@@ -11,12 +11,14 @@ export const productSchema = z.object({
   unit: z.string().min(1, 'Unit is required (e.g. units, pcs, kg, boxes)'),
   cost: z.coerce.number().min(0, 'Cost must be 0 or greater'),
   selling_price: z.coerce.number().min(0, 'Selling price must be 0 or greater'),
-  quantity: z.coerce.number().int().min(0, 'Quantity must be 0 or greater'),
+  quantity: z.coerce.number().multipleOf(0.001, 'Quantity supports up to three decimal places').min(0, 'Quantity must be 0 or greater').max(999999999.999),
   reorder_level: z.coerce.number().int().min(0, 'Reorder level must be 0 or greater'),
   reorder_quantity: z.coerce.number().int().min(1, 'Reorder quantity must be at least 1'),
   status: z.enum(['active', 'archived', 'discontinued']),
   image_url: z.string().url('Must be a valid URL').optional().or(z.literal('')),
   notes: z.string().max(1000).optional().or(z.literal('')),
+  initial_stock_reference: z.string().max(120).optional().or(z.literal('')),
+  inventory_change_reason: z.string().max(500).optional().or(z.literal('')),
 });
 
 export type ProductFormData = z.infer<typeof productSchema>;
@@ -28,7 +30,7 @@ export const stockMovementSchema = z.object({
   location_id: z.string().optional().or(z.literal('')),
   destination_location_id: z.string().optional().or(z.literal('')),
   reason: z.string().min(3, 'Reason must be at least 3 characters').max(500),
-  reference: z.string().max(150).optional().or(z.literal('')),
+  reference: z.string().max(120).optional().or(z.literal('')),
 });
 
 export type StockMovementFormData = z.infer<typeof stockMovementSchema>;

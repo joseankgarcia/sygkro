@@ -1,3 +1,4 @@
+import { positionKey } from '@/lib/supabase/inventoryPersistence';
 import React, { useState, useEffect } from 'react';
 import { DashboardSidebar } from './DashboardSidebar';
 import { DashboardHeader } from './DashboardHeader';
@@ -22,7 +23,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
-  const { products } = useInventoryStore();
+  const { products, currentUser, isLoaded, inventoryError, hasPermission, signOut } = useInventoryStore();
+  const [signOutError, setSignOutError] = useState<string | null>(null);
 
   // Keyboard shortcut for search Cmd+K or Ctrl+K or '/'
   useEffect(() => {
@@ -38,18 +40,39 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
 
   const handleBarcodeDetected = (code: string) => {
     // Find matching product
-    const match = products.find(
+    const matches = products.filter(
       (p) =>
         (p.barcode && p.barcode.toLowerCase() === code.toLowerCase()) ||
         p.sku.toLowerCase() === code.toLowerCase()
     );
-    if (match) {
-      onNavigate(`/dashboard/inventory/${match.id}`);
+    if (matches.length === 1) {
+      const match = matches[0];
+      onNavigate(`/dashboard/inventory/${positionKey(match)}`);
     } else {
       // Fallback search
       onNavigate(`/dashboard/inventory?search=${encodeURIComponent(code)}`);
     }
   };
+
+  if (!isLoaded) return <p role="status" className="p-6 text-secondary">Loading your account...</p>;
+  if (!currentUser.id || currentUser.status !== 'active') {
+    return (
+      <div className="p-6 space-y-3 text-secondary">
+        <p role="alert">{inventoryError || 'An active application account is required.'}</p>
+        <button className="text-accent" onClick={async () => {
+          try { await signOut(); onNavigate('/login'); }
+          catch (error) { setSignOutError(error instanceof Error ? error.message : 'Unable to sign out.'); }
+        }}>Sign Out / Switch Account</button>
+        {signOutError && <p role="alert">{signOutError}</p>}
+      </div>
+    );
+  }
+  const requiredPermission = currentRoute.startsWith('/dashboard/users') ? 'iam.read'
+    : currentRoute.startsWith('/dashboard/audit') ? 'audit.read'
+    : currentRoute === '/dashboard/inventory/new' || currentRoute.startsWith('/dashboard/inventory/edit/') ? 'products.write' : null;
+  if (requiredPermission && !hasPermission(requiredPermission)) {
+    return <div className="p-6 text-secondary"><p role="alert">Access denied.</p><button className="text-accent" onClick={() => onNavigate('/')}>Back to dashboard</button></div>;
+  }
 
   return (
     <div className="min-h-screen bg-page text-slate-100 flex">
@@ -69,7 +92,6 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
           sidebarOpen={sidebarOpen}
           onOpenSidebar={() => setSidebarOpen(true)}
           onOpenSearch={() => setSearchOpen(true)}
-          onOpenScanner={() => setScannerOpen(true)}
           onNavigate={onNavigate}
         />
 

@@ -11,7 +11,6 @@ import {
   BarChart3,
   ShieldCheck,
   Users,
-  Settings,
   AlertTriangle,
   PlusCircle,
   ExternalLink,
@@ -33,7 +32,7 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
   sidebarOpen,
   onCloseSidebar,
 }) => {
-  const { products, currentUser } = useInventoryStore();
+  const { products, currentUser, hasPermission } = useInventoryStore();
 
   const lowStockCount = products.filter(
     (p) => p.status === 'active' && p.quantity > 0 && p.quantity <= p.reorder_level
@@ -44,7 +43,7 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
   ).length;
 
   const navItems = [
-    { label: 'Dashboard', icon: LayoutDashboard, route: '/dashboard' },
+    { label: 'Dashboard', icon: LayoutDashboard, route: '/' },
     {
       label: 'Inventory',
       icon: Package,
@@ -68,15 +67,14 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
       label: 'Audit Trail',
       icon: ShieldCheck,
       route: '/dashboard/audit',
-      adminOnly: true,
+      permission: 'audit.read',
     },
     {
       label: 'User Management',
       icon: Users,
       route: '/dashboard/users',
-      adminOnly: true,
+      permission: 'iam.read',
     },
-    { label: 'Settings', icon: Settings, route: '/dashboard/settings' },
   ];
 
   const handleNav = (route: string) => {
@@ -116,7 +114,7 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
         </div>
 
         {/* Quick Action Button for Authorized Roles */}
-        {currentUser.role !== 'viewer' && (
+        {hasPermission('products.write') && (
           <div className="shrink-0 px-4 pt-4 pb-1">
             <button
               onClick={() => handleNav('/dashboard/inventory/new')}
@@ -131,13 +129,13 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
         {/* Navigation list */}
         <nav id="dashboard-sidebar-navigation" className="flex-1 min-h-0 px-3 py-3 space-y-1 overflow-y-auto">
           {navItems.map((item) => {
-            if (item.adminOnly && currentUser.role !== 'admin') {
+            if (item.permission && !hasPermission(item.permission)) {
               return null;
             }
 
             const isActive =
-              item.route === '/dashboard'
-                ? currentRoute === '/dashboard'
+              item.route === '/'
+                ? currentRoute === '/' || currentRoute === '/dashboard' || currentRoute === '/dashboard/' || currentRoute === '/dashboardoverview'
                 : currentRoute.startsWith(item.route);
 
             const Icon = item.icon;

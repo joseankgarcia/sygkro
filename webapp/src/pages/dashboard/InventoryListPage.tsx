@@ -1,4 +1,5 @@
-import React, { useState, useMemo } from 'react';
+import { accountInitials, InventoryAuditFields, reasonLimit, referenceLimit, submissionId } from './inventoryAuditFields';
+import React, { useRef, useState, useMemo, useEffect } from 'react';
 import {
   Package,
   Plus,
@@ -25,13 +26,26 @@ import {
   AlertCircle,
   CheckCircle2,
 } from 'lucide-react';
+import { positionKey, resolveProduct } from '@/lib/supabase/inventoryPersistence';
 import { useInventoryStore } from '@/lib/store/inventoryStore';
-import { Product, StockStatus, ProductStatus, MovementType } from '@/types/inventory';
+import {
+  DEFAULT_INVENTORY_REASON_BY_MOVEMENT,
+  INVENTORY_REASON_CODES_BY_MOVEMENT,
+  INVENTORY_REASON_LABELS,
+  InventoryReasonCode,
+  Product,
+  StockStatus,
+  ProductStatus,
+  MovementType,
+} from '@/types/inventory';
+import { parseCSVRecords } from '@/lib/validation/csv';
 
 interface InventoryListPageProps {
   initialFilter?: string;
   onNavigate: (route: string) => void;
 }
+
+const MAX_CSV_FILE_SIZE = 500 * 1024 * 1024;
 
 export const InventoryListPage: React.FC<InventoryListPageProps> = ({
   initialFilter,
@@ -39,6 +53,7 @@ export const InventoryListPage: React.FC<InventoryListPageProps> = ({
 }) => {
   const {
     products,
+    movements,
     categories,
     suppliers,
     locations,
@@ -47,6 +62,10 @@ export const InventoryListPage: React.FC<InventoryListPageProps> = ({
     exportToCSV,
     importFromCSV,
     currentUser,
+    hasPermission,
+    isLoaded,
+    inventoryError,
+    reloadInventory,
   } = useInventoryStore();
 
   // Filters state
@@ -73,13 +92,26 @@ export const InventoryListPage: React.FC<InventoryListPageProps> = ({
   // Modals state
   const [quickStockProduct, setQuickStockProduct] = useState<Product | null>(null);
   const [movementType, setMovementType] = useState<MovementType>('stock_in');
+  const [movementReasonCode, setMovementReasonCode] = useState<InventoryReasonCode>(DEFAULT_INVENTORY_REASON_BY_MOVEMENT.stock_in);
   const [movementQty, setMovementQty] = useState<number>(10);
   const [movementReason, setMovementReason] = useState('');
+  const [isPurchaseOrder, setIsPurchaseOrder] = useState(false);
+  const [auditAttempted, setAuditAttempted] = useState(false);
+  const pendingStock = useRef<{ payload: string; id: string } | null>(null);
+  const savingStock = useRef(false);
   const [movementRef, setMovementRef] = useState('');
+  const [countedByName, setCountedByName] = useState('');
+  const [reversesEventId, setReversesEventId] = useState('');
+  const [inventoryDate, setInventoryDate] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  });
   const [movementError, setMovementError] = useState<string | null>(null);
+  const [isSavingMovement, setIsSavingMovement] = useState(false);
 
   // CSV Import Modal state
   const [isImportOpen, setIsImportOpen] = useState(false);
+  const [importReason, setImportReason] = useState('');
   const [importText, setImportText] = useState('');
   const [importPreview, setImportPreview] = useState<{
     totalRows: number;
@@ -88,6 +120,7 @@ export const InventoryListPage: React.FC<InventoryListPageProps> = ({
     sample: any[];
   } | null>(null);
   const [importSuccessMessage, setImportSuccessMessage] = useState<string | null>(null);
+  const [isImporting, setIsImporting] = useState(false);
 
   // Filtered & Sorted products
   const filteredProducts = useMemo(() => {
@@ -163,6 +196,12 @@ export const InventoryListPage: React.FC<InventoryListPageProps> = ({
 
   // Paginated records
   const totalPages = Math.max(1, Math.ceil(filteredProducts.length / pageSize));
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, selectedCategory, selectedSupplier, selectedLocation, stockStatus, productStatus]);
+  useEffect(() => {
+    setCurrentPage((page) => Math.min(page, totalPages));
+  }, [totalPages]);
   const paginatedProducts = useMemo(() => {
     const start = (currentPage - 1) * pageSize;
     return filteredProducts.slice(start, start + pageSize);
@@ -181,7 +220,7 @@ export const InventoryListPage: React.FC<InventoryListPageProps> = ({
     if (selectedIds.length === paginatedProducts.length) {
       setSelectedIds([]);
     } else {
-      setSelectedIds(paginatedProducts.map((p) => p.id));
+      setSelectedIds(paginatedProducts.map((p) => positionKey(p)));
     }
   };
 
@@ -191,100 +230,188 @@ export const InventoryListPage: React.FC<InventoryListPageProps> = ({
     );
   };
 
-  const handleBulkArchive = () => {
+  const handleBulkArchive = async () => {
     if (confirm(`Archive ${selectedIds.length} selected product(s)?`)) {
-      selectedIds.forEach((id) => archiveProduct(id));
+      const chosen = selectedIds.map(key => resolveProduct(products, key));
+      if (chosen.some(p => !p)) { alert('Inventory selection changed. Reload and select the rows again.'); return; }
+      for (const id of new Set(chosen.map(p => p!.id))) {
+        const result = await archiveProduct(id);
+        if (!result.success) { alert(result.error); return; }
+        if (result.warning) { alert(result.warning); break; }
+      }
       setSelectedIds([]);
     }
   };
 
-  const handleExecuteQuickStock = (e: React.FormEvent) => {
+  const handleExecuteQuickStock = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!quickStockProduct) return;
+    if (savingStock.current || !quickStockProduct) return;
     setMovementError(null);
+    setAuditAttempted(true);
+    if (!movementReason.trim() || !accountInitials(currentUser.first_name, currentUser.last_name)) return;
+    const purchaseOrder = movementType === 'stock_in' && isPurchaseOrder;
+    if (purchaseOrder && !movementRef.trim()) {
+      setMovementError('Enter the PO number.');
+      return;
+    }
+    savingStock.current = true;
+    setIsSavingMovement(true);
 
-    const res = recordMovement({
+    const data = {
       product_id: quickStockProduct.id,
+      location_id: quickStockProduct.location_id!,
+      uom_id: quickStockProduct.uom_id!,
       movement_type: movementType,
       quantity: movementQty,
-      reason: movementReason || `${movementType.replace('_', ' ')} recorded via quick inventory modal`,
+      reason: movementReason,
+      reason_code: movementReasonCode,
       reference: movementRef || undefined,
-    });
+      counted_by_name: countedByName.trim() || undefined,
+      reverses_event_id: reversesEventId || undefined,
+      inventory_date: inventoryDate,
+      reference_type: purchaseOrder ? 'purchase_order' as const : undefined,
+      initials: accountInitials(currentUser.first_name, currentUser.last_name),
+    };
+    try {
+      const res = await recordMovement({ ...data, request_id: submissionId(pendingStock, data) });
 
-    if (res.success) {
-      setQuickStockProduct(null);
-      setMovementReason('');
-      setMovementRef('');
-    } else {
-      setMovementError(res.error || 'Failed to record movement');
+      if (res.success) {
+        if (res.warning) alert(res.warning);
+        setQuickStockProduct(null);
+        setMovementReason('');
+        setMovementRef('');
+        setIsPurchaseOrder(false);
+        setAuditAttempted(false);
+        pendingStock.current = null;
+        setCountedByName('');
+        setReversesEventId('');
+      } else {
+        setMovementError(res.error || 'Failed to record movement');
+      }
+    } finally {
+      savingStock.current = false;
+      setIsSavingMovement(false);
     }
   };
 
   // CSV Import handlers
   const handleCSVUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    input.value = '';
     if (!file) return;
+    setImportSuccessMessage(null);
+
+    const showImportError = (error: string) => {
+      setImportText('');
+      setImportPreview({ totalRows: 0, validCount: 0, errors: [error], sample: [] });
+    };
+
+    if (!file.name.toLowerCase().endsWith('.csv')) {
+      showImportError('Select a .csv file.');
+      return;
+    }
+
+    if (file.size > MAX_CSV_FILE_SIZE) {
+      showImportError('CSV files must be 500 MB or smaller.');
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = (event) => {
-      const text = event.target?.result as string;
+      const text = event.target?.result;
+      if (typeof text !== 'string') {
+        showImportError('The selected file could not be read as text.');
+        return;
+      }
       setImportText(text);
       analyzeCSV(text);
     };
+    reader.onerror = () => showImportError('The selected file could not be read.');
+    reader.onabort = () => showImportError('Reading the selected file was cancelled.');
     reader.readAsText(file);
   };
 
   const analyzeCSV = (text: string) => {
-    const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
-    if (lines.length < 2) {
+    const parsed = parseCSVRecords(text);
+    if (parsed.error || parsed.rows.length === 0) {
       setImportPreview({
         totalRows: 0,
         validCount: 0,
-        errors: ['CSV file is empty or missing data rows.'],
+        errors: [parsed.error || 'CSV file is empty.'],
         sample: [],
       });
       return;
     }
 
-    const headers = lines[0].toLowerCase().split(',').map((h) => h.trim().replace(/"/g, ''));
-    const hasSKU = headers.some((h) => h.includes('sku'));
-    const hasName = headers.some((h) => h.includes('name'));
-
     const errs: string[] = [];
-    if (!hasSKU) errs.push('Missing "SKU" header.');
-    if (!hasName) errs.push('Missing "Product Name" header.');
+    const headers = parsed.rows[0].map((header) => header.trim().toLowerCase());
+    if (!headers.includes('sku')) errs.push('Missing "SKU" header.');
+    if (!headers.includes('product name') && !headers.includes('name')) {
+      errs.push('Missing "Product Name" header.');
+    }
+    const duplicates = headers.filter((header, index) => header && headers.indexOf(header) !== index);
+    if (duplicates.length > 0) errs.push(`Duplicate CSV header(s): ${[...new Set(duplicates)].join(', ')}.`);
 
-    const sampleRows = lines.slice(1, 4).map((line) => line.split(',').map((c) => c.replace(/"/g, '').trim()));
+    if (parsed.rows.length < 2 && errs.length === 0) {
+      errs.push('CSV file is missing data rows.');
+    }
+
+    const dataRows = parsed.rows.slice(1);
+    dataRows.forEach((row, index) => {
+      if (row.length !== headers.length) {
+        errs.push(`Row ${index + 2}: expected ${headers.length} columns but found ${row.length}.`);
+      }
+    });
 
     setImportPreview({
-      totalRows: lines.length - 1,
-      validCount: errs.length === 0 ? lines.length - 1 : 0,
+      totalRows: dataRows.length,
+      validCount: errs.length === 0 ? dataRows.length : 0,
       errors: errs,
-      sample: sampleRows,
+      sample: dataRows.slice(0, 3),
     });
   };
 
-  const handleConfirmImport = () => {
-    if (!importText) return;
-    const result = importFromCSV(importText);
-    if (result.success) {
-      setImportSuccessMessage(`Successfully imported ${result.importedCount} products into inventory!`);
-      setTimeout(() => {
-        setIsImportOpen(false);
-        setImportSuccessMessage(null);
-        setImportText('');
-        setImportPreview(null);
-      }, 1500);
-    } else {
-      setImportPreview((prev) => (prev ? { ...prev, errors: result.errors } : null));
+  const handleConfirmImport = async () => {
+    const initials = accountInitials(currentUser.first_name, currentUser.last_name);
+    const reason = importReason.trim();
+    if (!importText || !initials || !reason) return;
+    setIsImporting(true);
+    try {
+      const result = await importFromCSV(importText, { initials, reason });
+      const processedCount = result.importedCount + result.updatedCount;
+      if (processedCount > 0) {
+        const summary = `Added ${result.importedCount} new product(s) and updated ${result.updatedCount} existing product(s).`;
+        setImportSuccessMessage(
+          result.errors.length
+            ? `${summary} See the details below for skipped rows or refresh issues.`
+            : summary
+        );
+      }
+      setImportText('');
+      if (result.errors.length > 0) {
+        setImportPreview((prev) => (prev ? { ...prev, validCount: processedCount, errors: result.errors } : null));
+      }
+      if (result.success) {
+        setTimeout(() => {
+          setIsImportOpen(false);
+          setImportSuccessMessage(null);
+          setImportText('');
+          setImportPreview(null);
+        }, 1500);
+      } else if (processedCount === 0 && result.errors.length === 0) {
+        setImportPreview((prev) => (prev ? { ...prev, errors: ['No products were imported.'] } : null));
+      }
+    } finally {
+      setIsImporting(false);
     }
   };
 
   const downloadSampleTemplate = () => {
-    const sampleCSV = `SKU,Product Name,Barcode,Category,Quantity,Cost,Selling Price
-LAP-SAMPLE-01,Dell Latitude 5540,0884116499991,Laptops & Workstations,15,950.00,1299.00
-MON-SAMPLE-02,HP E27 G5 FHD Monitor,0196786012345,Monitors & Displays,20,180.00,249.00
-PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.99`;
+    const sampleCSV = `SKU,Product Name,Category,Location,Quantity,Unit,Opening Stock Reference
+PPR-NAP-001,2-Ply Paper Napkins,Paper Goods,WH-01,500,packs,PO-1001
+DSP-CUP-002,12 oz Disposable Cups,Disposable Serviceware,WH-01,200,sleeves,PO-1002
+BEV-COF-003,Ground Coffee,Beverage Supplies,WH-01,40,bags,PO-1003`;
 
     const blob = new Blob([sampleCSV], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -318,9 +445,12 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
           </button>
 
           {/* Import CSV */}
-          {currentUser.role !== 'viewer' && (
+          {hasPermission('products.write') && (
             <button
-              onClick={() => setIsImportOpen(true)}
+              onClick={() => {
+                setImportReason('');
+                setIsImportOpen(true);
+              }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-control hover:bg-control-hover text-secondary-strong text-xs font-medium border border-border-strong transition cursor-pointer"
             >
               <Upload className="w-3.5 h-3.5 text-accent" />
@@ -329,7 +459,7 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
           )}
 
           {/* Add Product button */}
-          {currentUser.role !== 'viewer' && (
+          {hasPermission('products.write') && (
             <button
               onClick={() => onNavigate('/dashboard/inventory/new')}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent-action hover:bg-accent-action-hover text-on-accent text-xs sm:text-sm font-medium transition cursor-pointer shadow-sm"
@@ -489,14 +619,14 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
           <div className="flex items-center gap-2">
             <button
               onClick={() => {
-                const selectedProducts = products.filter((p) => selectedIds.includes(p.id));
+                const selectedProducts = products.filter((p) => selectedIds.includes(positionKey(p)));
                 exportToCSV(selectedProducts);
               }}
               className="px-2.5 py-1 rounded bg-control hover:bg-control-hover text-secondary-strong"
             >
               Export Selected
             </button>
-            {currentUser.role !== 'viewer' && (
+            {hasPermission('products.archive') && (
               <button
                 onClick={handleBulkArchive}
                 className="px-2.5 py-1 rounded bg-warning-surface/60 hover:bg-warning-surface-strong border border-warning-border-muted/80 text-warning-subtle"
@@ -566,33 +696,44 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
               </tr>
             </thead>
             <tbody className="divide-y divide-border/60">
-              {paginatedProducts.length === 0 ? (
+              {!isLoaded ? (
+                <tr>
+                  <td colSpan={10} className="p-8 text-center text-muted" role="status">Loading inventory...</td>
+                </tr>
+              ) : inventoryError ? (
+                <tr>
+                  <td colSpan={10} className="p-8 text-center">
+                    <p role="alert" className="text-danger">{inventoryError}</p>
+                    <button onClick={() => void reloadInventory()} className="mt-3 text-accent hover:underline">Retry</button>
+                  </td>
+                </tr>
+              ) : paginatedProducts.length === 0 ? (
                 <tr>
                   <td colSpan={10} className="p-8 text-center text-muted-subtle">
                     <Package className="w-8 h-8 mx-auto mb-2 text-disabled" />
-                    <p className="font-medium text-muted">No inventory products match criteria</p>
-                    <p className="text-[11px] mt-1">Try broadening your search or resetting filters.</p>
+                    <p className="font-medium text-muted">{products.length ? 'No inventory products match criteria' : 'No inventory is visible to your account'}</p>
+                    <p className="text-[11px] mt-1">{products.length ? 'Try broadening your search or resetting filters.' : 'If stock is expected, ask an administrator to verify your active user role and inventory read permissions.'}</p>
                   </td>
                 </tr>
               ) : (
                 paginatedProducts.map((p) => {
-                  const isSelected = selectedIds.includes(p.id);
+                  const isSelected = selectedIds.includes(positionKey(p));
                   const isLow = p.quantity > 0 && p.quantity <= p.reorder_level;
                   const isOut = p.quantity <= 0;
                   const cat = categories.find((c) => c.id === p.category_id);
-                  const loc = locations.find((l) => l.id === p.location_id);
+                  const loc = p.location;
                   const totalVal = p.quantity * p.cost;
 
                   return (
                     <tr
-                      key={p.id}
+                      key={`${p.id}:${p.location_id}:${p.unit}`}
                       className={`hover:bg-card-hover/50 transition ${
                         isSelected ? 'bg-accent-surface/20' : ''
                       }`}
                     >
                       <td className="p-3 text-center">
                         <button
-                          onClick={() => toggleSelectOne(p.id)}
+                          onClick={() => toggleSelectOne(positionKey(p))}
                           className="p-0.5 text-muted hover:text-primary cursor-pointer"
                         >
                           {isSelected ? (
@@ -606,7 +747,7 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                       {/* SKU / Barcode */}
                       <td className="p-3 font-mono">
                         <div
-                          onClick={() => onNavigate(`/dashboard/inventory/${p.id}`)}
+                          onClick={() => onNavigate(`/dashboard/inventory/${positionKey(p)}`)}
                           className="cursor-pointer group"
                         >
                           <span className="font-bold text-accent-muted group-hover:text-accent-subtle group-hover:underline">
@@ -623,7 +764,7 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                       {/* Name & Desc */}
                       <td className="p-3 max-w-xs">
                         <div
-                          onClick={() => onNavigate(`/dashboard/inventory/${p.id}`)}
+                          onClick={() => onNavigate(`/dashboard/inventory/${positionKey(p)}`)}
                           className="font-medium text-primary truncate cursor-pointer hover:text-accent-hover transition"
                         >
                           {p.name}
@@ -644,7 +785,7 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                       <td className="p-3 hidden lg:table-cell">
                         {loc ? (
                           <span className="font-mono text-location text-[11px] px-1.5 py-0.5 rounded bg-location-fill/10 border border-location-border/20">
-                            {loc.code}
+                            {loc.name || loc.code}
                           </span>
                         ) : (
                           <span className="text-muted-subtle">—</span>
@@ -690,11 +831,13 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                       <td className="p-3 text-right">
                         <div className="flex items-center justify-end gap-1">
                           {/* Quick Adjust Button */}
-                          {currentUser.role !== 'viewer' && (
+                          {(hasPermission('inventory.receive') || hasPermission('inventory.issue') || hasPermission('inventory.count')) && (
                             <button
                               onClick={() => {
                                 setQuickStockProduct(p);
                                 setMovementType('stock_in');
+                                setMovementReasonCode(DEFAULT_INVENTORY_REASON_BY_MOVEMENT.stock_in);
+                                setReversesEventId('');
                                 setMovementQty(p.reorder_quantity || 10);
                               }}
                               title="Stock In / Out / Adjust"
@@ -706,7 +849,7 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
 
                           {/* View details */}
                           <button
-                            onClick={() => onNavigate(`/dashboard/inventory/${p.id}`)}
+                            onClick={() => onNavigate(`/dashboard/inventory/${positionKey(p)}`)}
                             title="View Product Details"
                             className="p-1 rounded text-muted hover:text-primary hover:bg-card-hover transition cursor-pointer"
                           >
@@ -775,7 +918,7 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                 <p className="text-xs text-accent font-mono mt-0.5">{quickStockProduct.sku} • {quickStockProduct.name}</p>
               </div>
               <button
-                onClick={() => setQuickStockProduct(null)}
+                onClick={() => setQuickStockProduct(null)} disabled={isSavingMovement}
                 className="text-muted hover:text-primary p-1"
               >
                 <X className="w-4 h-4" />
@@ -787,7 +930,13 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                 <label className="block text-xs font-medium text-secondary mb-1">Transaction Type</label>
                 <select
                   value={movementType}
-                  onChange={(e) => setMovementType(e.target.value as MovementType)}
+                  onChange={(e) => {
+                    const nextType = e.target.value as MovementType;
+                    setMovementType(nextType);
+                    setMovementReasonCode(DEFAULT_INVENTORY_REASON_BY_MOVEMENT[nextType]);
+                    setReversesEventId('');
+                    setIsPurchaseOrder(false);
+                  }}
                   className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-xs text-on-control"
                 >
                   <option value="stock_in">Stock In (Receive shipment / Restock)</option>
@@ -800,6 +949,23 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
               </div>
 
               <div>
+                <label className="block text-xs font-medium text-secondary mb-1">Reason Code</label>
+                <select
+                  value={movementReasonCode}
+                  onChange={(e) => {
+                    setMovementReasonCode(e.target.value as InventoryReasonCode);
+                    setReversesEventId('');
+                  }}
+                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-xs text-on-control"
+                  required
+                >
+                  {INVENTORY_REASON_CODES_BY_MOVEMENT[movementType].map((code) => (
+                    <option key={code} value={code}>{INVENTORY_REASON_LABELS[code]}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
                 <div className="flex justify-between items-center mb-1">
                   <label className="text-xs font-medium text-secondary">
                     {movementType === 'adjustment' ? 'Physical Count Quantity' : 'Quantity Units'}
@@ -808,19 +974,27 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                 </div>
                 <input
                   type="number"
-                  min={1}
+                  min={movementType === 'adjustment' ? 0 : 0.001}
+                  step="0.001"
                   value={movementQty}
-                  onChange={(e) => setMovementQty(parseInt(e.target.value, 10) || 0)}
+                  onChange={(e) => setMovementQty(Number(e.target.value))}
                   className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-sm text-on-control font-mono"
                   required
                 />
               </div>
 
+              <InventoryAuditFields prefix="movement-audit" initials={accountInitials(currentUser.first_name, currentUser.last_name)} attempted={auditAttempted} />
+              {movementType === 'stock_in' && (
+                <label className="flex items-center gap-2 text-secondary">
+                  <input type="checkbox" checked={isPurchaseOrder} onChange={e => setIsPurchaseOrder(e.target.checked)} />
+                  Receive against a PO (Purchase Order)
+                </label>
+              )}
               <div>
-                <label className="block text-xs font-medium text-secondary mb-1">Reason / Notes</label>
+                <label className="block text-xs font-medium text-secondary mb-1">Entry Notes / Explanation</label>
                 <input
                   type="text"
-                  placeholder="e.g. PO #2026-44, Sales dispatch, Cycle count"
+                  placeholder="Briefly explain this inventory entry"
                   value={movementReason}
                   onChange={(e) => setMovementReason(e.target.value)}
                   className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-xs text-on-control"
@@ -829,18 +1003,73 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-secondary mb-1">Reference Code (Optional)</label>
+                <label className="block text-xs font-medium text-secondary mb-1">Effective Inventory Date</label>
+                <input
+                  type="date"
+                  value={inventoryDate}
+                  onChange={(e) => setInventoryDate(e.target.value)}
+                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-xs text-on-control"
+                  required
+                />
+              </div>
+
+              {movementType === 'adjustment' && (
+                <div>
+                  <label className="block text-xs font-medium text-secondary mb-1">Counted By (Optional)</label>
+                  <input
+                    type="text"
+                    maxLength={200}
+                    value={countedByName}
+                    onChange={(e) => setCountedByName(e.target.value)}
+                    className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-xs text-on-control"
+                  />
+                </div>
+              )}
+
+              {movementReasonCode === 'correction' && quickStockProduct && (
+                <div>
+                  <label className="block text-xs font-medium text-secondary mb-1">Original Ledger Event</label>
+                  <select
+                    value={reversesEventId}
+                    onChange={(e) => setReversesEventId(e.target.value)}
+                    className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-xs text-on-control"
+                    required
+                  >
+                    <option value="">Select event to correct...</option>
+                    {movements.filter((event) =>
+                      event.product_id === quickStockProduct.id &&
+                      event.location_id === quickStockProduct.location_id &&
+                      event.uom_id === quickStockProduct.uom_id &&
+                      event.movement_type !== 'transfer' &&
+                      !movements.some((correction) => correction.reverses_event_id === event.id)
+                    ).map((event) => (
+                      <option key={event.id} value={event.id}>
+                        {new Date(event.created_at).toLocaleString()} · {event.movement_type} · {event.quantity_before}→{event.quantity_after}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-medium text-secondary mb-1">
+                  {movementType === 'stock_in' && isPurchaseOrder
+                    ? 'PO (Purchase Order) number (required)'
+                    : 'PO (Purchase Order) / Reference # (Optional)'}
+                </label>
                 <input
                   type="text"
-                  placeholder="e.g. PO-8902 or REQ-99"
+                  placeholder="e.g. PO-8902 or ticket REQ-99"
                   value={movementRef}
                   onChange={(e) => setMovementRef(e.target.value)}
+                  maxLength={referenceLimit}
+                  required={movementType === 'stock_in' && isPurchaseOrder}
                   className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-xs text-on-control"
                 />
               </div>
 
               {movementError && (
-                <div className="p-2.5 rounded-lg bg-danger-surface/40 border border-danger-border-subtle/60 text-xs text-danger-muted flex items-start gap-2">
+                <div role="alert" className="p-2.5 rounded-lg bg-danger-surface/40 border border-danger-border-subtle/60 text-xs text-danger-muted flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
                   <span>{movementError}</span>
                 </div>
@@ -849,16 +1078,17 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
               <div className="flex justify-end gap-2 pt-2 border-t border-border">
                 <button
                   type="button"
-                  onClick={() => setQuickStockProduct(null)}
+                  onClick={() => setQuickStockProduct(null)} disabled={isSavingMovement}
                   className="px-4 py-2 rounded-lg bg-control hover:bg-control-hover text-xs text-secondary"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
+                  disabled={isSavingMovement}
                   className="px-4 py-2 rounded-lg bg-accent-action hover:bg-accent-action-hover text-xs font-semibold text-on-accent"
                 >
-                  Commit Ledger Movement
+                  {isSavingMovement ? 'Saving...' : 'Commit Ledger Movement'}
                 </button>
               </div>
             </form>
@@ -877,6 +1107,7 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
               </div>
               <button
                 onClick={() => setIsImportOpen(false)}
+                disabled={isImporting}
                 className="text-muted hover:text-primary p-1"
               >
                 <X className="w-4 h-4" />
@@ -885,14 +1116,14 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
 
             <div className="mt-4 space-y-4 text-xs">
               <p className="text-secondary">
-                Bulk upload products using standard comma-separated values. Columns will be validated before database insertion.
+                New SKUs are added; existing SKUs are updated. Quantity sets the final count at the selected location and is recorded as a count adjustment. A Location is required for existing SKUs and for positive starting stock, and new positive stock requires an Opening Stock Reference. Existing SKUs can be listed once per location and unit; if that combination repeats, its last row is used. For new SKUs, only the last row is used.
               </p>
 
               {/* Download template */}
               <div className="flex items-center justify-between p-3 rounded-lg bg-panel-inset border border-border">
                 <div>
                   <span className="font-semibold text-primary block">Standard Template</span>
-                  <span className="text-muted text-[11px]">Includes SKU, Name, Barcode, Quantity, Cost</span>
+                  <span className="text-muted text-[11px]">Includes SKU, Product Name, Category, Location, Quantity, Unit, and Opening Stock Reference</span>
                 </div>
                 <button
                   type="button"
@@ -911,11 +1142,17 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                   <input
                     type="file"
                     accept=".csv"
+                    disabled={isImporting}
                     onChange={handleCSVUpload}
                     className="hidden"
                   />
                 </label>
-                <span className="text-[11px] text-muted mt-1 block">UTF-8 encoded .csv files</span>
+                <InventoryAuditFields prefix="csv-import" initials={accountInitials(currentUser.first_name, currentUser.last_name)} attempted={false} />
+                <label htmlFor="csv-import-reason" className="block font-medium text-secondary mt-3 mb-1">Import reason (required)</label>
+                <input id="csv-import-reason" value={importReason} onChange={e => setImportReason(e.target.value)}
+                  maxLength={reasonLimit} required
+                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control focus:border-focus" />
+                <span className="text-[11px] text-muted mt-1 block">UTF-8 .csv files, up to 500 MB. Replace WH-01 in the sample with one of your location codes.</span>
               </div>
 
               {/* Preview & Validation Results */}
@@ -962,17 +1199,18 @@ PER-SAMPLE-03,Anker 65W GaN Charger,0194644012399,Cables & Adapters,50,22.00,39.
                 <button
                   type="button"
                   onClick={() => setIsImportOpen(false)}
+                  disabled={isImporting}
                   className="px-4 py-2 rounded-lg bg-control hover:bg-control-hover text-xs text-secondary"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
-                  disabled={!importPreview || importPreview.validCount === 0}
+                  disabled={!accountInitials(currentUser.first_name, currentUser.last_name) || !importReason.trim() || !importText || !importPreview || importPreview.validCount === 0 || isImporting}
                   onClick={handleConfirmImport}
                   className="px-4 py-2 rounded-lg bg-accent-action hover:bg-accent-action-hover disabled:opacity-50 text-xs font-semibold text-on-accent transition"
                 >
-                  Confirm & Process Import
+                  {isImporting ? 'Importing...' : 'Confirm & Process Import'}
                 </button>
               </div>
             </div>

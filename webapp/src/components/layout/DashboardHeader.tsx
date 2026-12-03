@@ -1,14 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
-  ScanBarcode,
-  User,
-  Shield,
-  Check,
   ChevronDown,
   LogOut,
-  AlertTriangle,
-  Database,
-  Smartphone,
 } from 'lucide-react';
 import { useInventoryStore } from '@/lib/store/inventoryStore';
 import { PWAInstallButton } from '@/components/pwa/PWAInstallButton';
@@ -19,7 +12,6 @@ interface DashboardHeaderProps {
   sidebarOpen: boolean;
   onOpenSidebar: () => void;
   onOpenSearch: () => void;
-  onOpenScanner: () => void;
   onNavigate: (route: string) => void;
 }
 
@@ -27,21 +19,23 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   sidebarOpen,
   onOpenSidebar,
   onOpenSearch,
-  onOpenScanner,
   onNavigate,
 }) => {
-  const { users, currentUser, switchUser } = useInventoryStore();
+  const { currentUser, signOut } = useInventoryStore();
+  const [signOutError, setSignOutError] = useState<string | null>(null);
+  const [isSigningOut, setIsSigningOut] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
+  const [isUserMenuHovered, setIsUserMenuHovered] = useState(false);
 
   useEffect(() => {
-    if (!showUserMenu) return;
+    if (!showUserMenu || isUserMenuHovered) return;
 
     const timeout = window.setTimeout(() => {
       setShowUserMenu(false);
     }, 1500);
 
     return () => window.clearTimeout(timeout);
-  }, [showUserMenu]);
+  }, [showUserMenu, isUserMenuHovered]);
 
   const getRoleBadge = (role: Role) => {
     switch (role) {
@@ -49,8 +43,10 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
         return 'bg-purple-500/20 text-purple-300 border-purple-500/30';
       case 'manager':
         return 'bg-blue-500/20 text-blue-300 border-blue-500/30';
+      case 'server':
       case 'staff':
         return 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30';
+      case 'guest':
       case 'viewer':
         return 'bg-slate-500/20 text-slate-300 border-slate-500/30';
     }
@@ -72,22 +68,18 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
 
         {/* Right action tools */}
         <div className="flex items-center gap-2 sm:gap-3">
-          {/* Barcode Quick Scan Trigger */}
-          <button
-            onClick={onOpenScanner}
-            title="Scan Barcode with Camera"
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-800 border border-slate-700/80 text-slate-300 hover:text-white text-xs font-medium transition cursor-pointer"
-          >
-            <ScanBarcode className="w-4 h-4 text-cyan-400" />
-            <span className="hidden sm:inline">Scan Barcode</span>
-          </button>
-
           {/* PWA / Android APK button */}
           <PWAInstallButton compact={true} />
 
           {/* User Profile & Role Switcher */}
-          <div className="relative">
+          <div
+            className="relative"
+            onMouseEnter={() => setIsUserMenuHovered(true)}
+            onMouseLeave={() => setIsUserMenuHovered(false)}
+          >
             <button
+              aria-label="User profile"
+              aria-expanded={showUserMenu}
               onClick={() => {
                 setShowUserMenu((current) => !current);
               }}
@@ -125,58 +117,31 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                   <p className="text-[11px] text-slate-400 truncate mt-0.5">{currentUser.email}</p>
                 </div>
 
-                <div className="text-[11px] font-medium text-slate-400 uppercase tracking-wider px-2 py-1">
-                  Switch Active Role (RBAC Testing)
-                </div>
-
-                <div className="space-y-1 mt-1">
-                  {users.map((u) => (
-                    <button
-                      key={u.id}
-                      onClick={() => {
-                        switchUser(u.id);
-                        setShowUserMenu(false);
-                      }}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition text-left cursor-pointer ${
-                        currentUser.id === u.id
-                          ? 'bg-cyan-500/15 text-cyan-300'
-                          : 'text-slate-300 hover:bg-slate-800'
-                      }`}
-                    >
-                      <div>
-                        <span className="font-medium text-white">{u.first_name} {u.last_name}</span>
-                        <span className="text-[10px] text-slate-400 ml-1.5 uppercase font-mono">
-                          ({u.role})
-                        </span>
-                      </div>
-                      {currentUser.id === u.id && <Check className="w-3.5 h-3.5 text-cyan-400" />}
-                    </button>
-                  ))}
-                </div>
-
                 <div className="border-t border-slate-800 mt-2 pt-2">
                   <button
-                    onClick={() => {
-                      onNavigate('/dashboard/settings');
-                      setShowUserMenu(false);
-                    }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs text-slate-300 hover:text-white hover:bg-slate-800 transition"
-                  >
-                    Organization & Supabase Settings
-                  </button>
-                  <button
-                    onClick={() => {
-                      onNavigate('/login');
-                      setShowUserMenu(false);
+                    disabled={isSigningOut}
+                    onClick={async () => {
+                      setIsSigningOut(true);
+                      setSignOutError(null);
+                      try {
+                        await signOut();
+                        setShowUserMenu(false);
+                        onNavigate('/login');
+                      } catch (error) {
+                        setSignOutError(error instanceof Error ? error.message : 'Unable to sign out. Please try again.');
+                      } finally {
+                        setIsSigningOut(false);
+                      }
                     }}
                     className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs text-red-400 hover:bg-red-950/30 transition flex items-center gap-1.5 mt-1"
                   >
                     <LogOut className="w-3.5 h-3.5" />
-                    Sign Out / Switch Session
+                    {isSigningOut ? 'Signing out...' : 'Sign Out / Switch Account'}
                   </button>
                 </div>
               </div>
             )}
+            {signOutError && <p role="alert" className="mt-2 text-xs text-red-400">{signOutError}</p>}
           </div>
         </div>
       </div>

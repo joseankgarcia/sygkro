@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import { accountInitials, InventoryAuditFields, referenceLimit, submissionId } from './inventoryAuditFields';
+import React, { useRef, useState, useEffect } from 'react';
 import {
   ArrowLeft,
   Package,
@@ -11,6 +12,7 @@ import {
   ScanBarcode,
   Sparkles,
 } from 'lucide-react';
+import { positionKey, resolveProduct } from '@/lib/supabase/inventoryPersistence';
 import { useInventoryStore } from '@/lib/store/inventoryStore';
 import { productSchema, ProductFormData } from '@/lib/validation/schemas';
 import { ProductStatus } from '@/types/inventory';
@@ -28,7 +30,7 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
     useInventoryStore();
 
   const isEditing = Boolean(editProductId);
-  const existingProduct = products.find((p) => p.id === editProductId);
+  const existingProduct = resolveProduct(products, editProductId || '');
 
   const [formData, setFormData] = useState<ProductFormData>({
     name: '',
@@ -47,8 +49,14 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
     status: 'active',
     image_url: '',
     notes: '',
+    initial_stock_reference: '',
+    inventory_change_reason: '',
   });
 
+  const [auditAttempted, setAuditAttempted] = useState(false);
+  const pendingSave = useRef<{ payload: string; id: string } | null>(null);
+  const saving = useRef(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [globalError, setGlobalError] = useState<string | null>(null);
 
@@ -71,9 +79,20 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
         status: existingProduct.status,
         image_url: existingProduct.image_url || '',
         notes: existingProduct.notes || '',
+        initial_stock_reference: '',
+        inventory_change_reason: '',
       });
     }
   }, [existingProduct]);
+
+  const hasInventoryChange = Boolean(existingProduct) && (
+    Number(formData.quantity) !== existingProduct?.quantity ||
+    formData.location_id !== (existingProduct?.location_id || '') ||
+    formData.unit.trim().toLowerCase() !== existingProduct?.unit.trim().toLowerCase()
+  );
+  const needsOpeningStockAudit = !isEditing && Number(formData.quantity) > 0;
+  const needsOpeningStockReference = Number(formData.quantity) > 0
+    && (!isEditing || !existingProduct?.location_id);
 
   const handleChange = (field: keyof ProductFormData, value: any) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
@@ -99,8 +118,10 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
     handleChange('barcode', random12);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving.current) return;
+    if (isEditing && !existingProduct) { setGlobalError('Select an exact inventory position from the inventory list before editing.'); return; }
     setErrors({});
     setGlobalError(null);
 
@@ -119,20 +140,58 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
       return;
     }
 
-    if (isEditing && editProductId) {
-      const res = updateProduct(editProductId, result.data);
-      if (res.success) {
-        onNavigate(`/dashboard/inventory/${editProductId}`);
+    const auditErrors: Record<string, string> = {};
+    const hasOpeningStock = !isEditing && result.data.quantity > 0;
+    const needsOpeningReference = result.data.quantity > 0
+      && (!isEditing || !existingProduct?.location_id);
+    const hasInventoryMutation = isEditing && Boolean(existingProduct) && (
+      result.data.quantity !== existingProduct?.quantity ||
+      result.data.location_id !== (existingProduct?.location_id || '') ||
+      result.data.unit.trim().toLowerCase() !== existingProduct?.unit.trim().toLowerCase()
+    );
+    if (needsOpeningReference && !result.data.initial_stock_reference?.trim()) {
+      auditErrors.initial_stock_reference = 'Enter the PO or reference number for opening stock.';
+    }
+    if ((hasOpeningStock || hasInventoryMutation) && !result.data.inventory_change_reason?.trim()) {
+      auditErrors.inventory_change_reason = 'Explain why inventory is being added or changed.';
+    }
+    if (Object.keys(auditErrors).length > 0) {
+      setErrors(auditErrors);
+      setGlobalError('Please provide the required inventory audit details.');
+      return;
+    }
+
+    setAuditAttempted(true);
+    const signedInitials = accountInitials(currentUser.first_name, currentUser.last_name);
+    const reason = result.data.inventory_change_reason?.trim() || '';
+    if ((!isEditing || hasInventoryChange) && !signedInitials) return;
+    if ((hasOpeningStock || hasInventoryMutation) && !reason) return;
+
+    saving.current = true;
+    setIsSaving(true);
+    try {
+      const audit = { initials: signedInitials, reason: hasOpeningStock || hasInventoryMutation ? reason : undefined };
+      const requestId = submissionId(pendingSave, { editProductId, data: result.data, audit });
+      if (isEditing && editProductId) {
+        const res = await updateProduct(editProductId, result.data, { ...audit, requestId });
+        if (res.success) {
+          if (res.warning) alert(res.warning);
+          onNavigate(res.product ? `/dashboard/inventory/${positionKey(res.product)}` : '/dashboard/inventory');
+        } else {
+          setGlobalError(res.error || 'Failed to update product');
+        }
       } else {
-        setGlobalError(res.error || 'Failed to update product');
+        const res = await addProduct(result.data, { initials: signedInitials, requestId });
+        if (res.success) {
+          if (res.warning) alert(res.warning);
+          onNavigate(res.product ? `/dashboard/inventory/${positionKey(res.product)}` : '/dashboard/inventory');
+        } else {
+          setGlobalError(res.error || 'Failed to save product');
+        }
       }
-    } else {
-      const res = addProduct(result.data);
-      if (res.success && res.product) {
-        onNavigate(`/dashboard/inventory/${res.product.id}`);
-      } else {
-        setGlobalError(res.error || 'Failed to save product');
-      }
+    } finally {
+      saving.current = false;
+      setIsSaving(false);
     }
   };
 
@@ -301,17 +360,24 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
             {/* Quantity */}
             <div>
               <label className="block font-medium text-secondary mb-1">
-                Initial Stock <span className="text-accent">*</span>
+                {isEditing ? 'Stock Quantity' : 'Initial Stock'} <span className="text-accent">*</span>
               </label>
               <input
                 type="number"
                 min={0}
+                step="0.001"
                 value={formData.quantity}
                 onChange={(e) => handleChange('quantity', e.target.value)}
                 className="w-full rounded-lg bg-control-inset border border-border px-3 py-2 text-sm font-mono text-on-control"
               />
               {errors.quantity && <p className="text-[11px] text-danger mt-1">{errors.quantity}</p>}
             </div>
+
+            {(!isEditing || hasInventoryChange) && (
+              <div className="col-span-2 md:col-span-5 grid gap-3 sm:grid-cols-2">
+                <InventoryAuditFields prefix="product-audit" initials={accountInitials(currentUser.first_name, currentUser.last_name)} attempted={auditAttempted} />
+              </div>
+            )}
 
             {/* Unit */}
             <div>
@@ -368,6 +434,61 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
               />
             </div>
           </div>
+
+          {needsOpeningStockReference && (
+            <div className={`grid grid-cols-1 ${needsOpeningStockAudit ? 'md:grid-cols-2' : ''} gap-4 border-t border-border pt-4`}>
+              <div>
+                <label className="block font-medium text-secondary mb-1">
+                  Opening Stock PO (Purchase Order) / Reference # <span className="text-accent">*</span>
+                </label>
+                <input
+                  type="text"
+                  maxLength={referenceLimit}
+                  value={formData.initial_stock_reference}
+                  onChange={(e) => handleChange('initial_stock_reference', e.target.value)}
+                  placeholder="e.g. PO-1042"
+                  required
+                  className="w-full rounded-lg bg-control-inset border border-border px-3 py-2 text-sm text-on-control"
+                />
+                {errors.initial_stock_reference && <p className="text-[11px] text-danger mt-1">{errors.initial_stock_reference}</p>}
+              </div>
+              {needsOpeningStockAudit && (
+                <div>
+                  <label className="block font-medium text-secondary mb-1">
+                    Reason for Opening Stock <span className="text-accent">*</span>
+                  </label>
+                  <textarea
+                    rows={2}
+                    maxLength={500}
+                    value={formData.inventory_change_reason}
+                    onChange={(e) => handleChange('inventory_change_reason', e.target.value)}
+                    placeholder="Explain why this stock is being entered."
+                    required
+                    className="w-full rounded-lg bg-control-inset border border-border px-3 py-2 text-sm text-on-control"
+                  />
+                  {errors.inventory_change_reason && <p className="text-[11px] text-danger mt-1">{errors.inventory_change_reason}</p>}
+                </div>
+              )}
+            </div>
+          )}
+
+          {isEditing && hasInventoryChange && (
+            <div className="border-t border-border pt-4">
+              <label className="block font-medium text-secondary mb-1">
+                Reason for Inventory Change <span className="text-accent">*</span>
+              </label>
+              <textarea
+                rows={2}
+                maxLength={500}
+                value={formData.inventory_change_reason}
+                onChange={(e) => handleChange('inventory_change_reason', e.target.value)}
+                placeholder="Explain why the stock quantity, location, or unit is changing."
+                required
+                className="w-full rounded-lg bg-control-inset border border-border px-3 py-2 text-sm text-on-control"
+              />
+              {errors.inventory_change_reason && <p className="text-[11px] text-danger mt-1">{errors.inventory_change_reason}</p>}
+            </div>
+          )}
         </div>
 
         {/* Section 3: Pricing & Supplier */}
@@ -450,6 +571,7 @@ export const ProductFormPage: React.FC<ProductFormPageProps> = ({
           </button>
           <button
             type="submit"
+            disabled={isSaving}
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-accent-action hover:bg-accent-action-hover font-semibold text-on-accent transition shadow-sm cursor-pointer"
           >
             <Save className="w-4 h-4" />

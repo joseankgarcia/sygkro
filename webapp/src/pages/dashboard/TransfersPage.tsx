@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import { accountInitials, InventoryAuditFields, submissionId } from './inventoryAuditFields';
+import React, { useRef, useState } from 'react';
 import {
   GitCompareArrows,
   Plus,
@@ -10,6 +11,7 @@ import {
   AlertCircle,
   X,
 } from 'lucide-react';
+import { positionKey, resolveProduct } from '@/lib/supabase/inventoryPersistence';
 import { useInventoryStore } from '@/lib/store/inventoryStore';
 
 interface TransfersPageProps {
@@ -25,6 +27,7 @@ export const TransfersPage: React.FC<TransfersPageProps> = ({ onNavigate }) => {
     completeTransfer,
     cancelTransfer,
     currentUser,
+    hasPermission,
   } = useInventoryStore();
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -32,27 +35,51 @@ export const TransfersPage: React.FC<TransfersPageProps> = ({ onNavigate }) => {
   const [sourceLoc, setSourceLoc] = useState('');
   const [destLoc, setDestLoc] = useState('');
   const [qty, setQty] = useState(1);
+  const [reason, setReason] = useState('');
+  const [auditAttempted, setAuditAttempted] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const pendingTransfer = useRef<{ payload: string; id: string } | null>(null);
+  const savingTransfer = useRef(false);
+  const [isSaving, setIsSaving] = useState(false);
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingTransfer.current) return;
     setError(null);
+    setAuditAttempted(true);
+    if (!reason.trim() || !accountInitials(currentUser.first_name, currentUser.last_name)) return;
 
-    const res = initiateTransfer({
-      product_id: selectedProduct,
+    const position = resolveProduct(products, selectedProduct);
+    if (!position?.location_id || position.uom_id == null) { setError('Select an exact inventory position.'); return; }
+    savingTransfer.current = true;
+    setIsSaving(true);
+    const data = {
+      product_id: position.id,
+      uom_id: position.uom_id,
       source_location_id: sourceLoc,
       destination_location_id: destLoc,
       quantity: qty,
-    });
+      reason: reason.trim(),
+    };
+    try {
+      const res = await initiateTransfer({ ...data, request_id: submissionId(pendingTransfer, data) });
 
-    if (res.success) {
-      setModalOpen(false);
-      setSelectedProduct('');
-      setSourceLoc('');
-      setDestLoc('');
-      setQty(1);
-    } else {
-      setError(res.error || 'Failed to initiate transfer');
+      if (res.success) {
+        if (res.warning) alert(res.warning);
+        setModalOpen(false);
+        setSelectedProduct('');
+        setSourceLoc('');
+        setDestLoc('');
+        setQty(1);
+        setReason('');
+        setAuditAttempted(false);
+        pendingTransfer.current = null;
+      } else {
+        setError(res.error || 'Failed to initiate transfer');
+      }
+    } finally {
+      savingTransfer.current = false;
+      setIsSaving(false);
     }
   };
 
@@ -81,7 +108,7 @@ export const TransfersPage: React.FC<TransfersPageProps> = ({ onNavigate }) => {
           </p>
         </div>
 
-        {currentUser.role !== 'viewer' && (
+        {hasPermission('inventory.transfer') && (
           <button
             onClick={() => setModalOpen(true)}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent-action hover:bg-accent-action-hover text-on-accent font-medium transition cursor-pointer"
@@ -117,7 +144,7 @@ export const TransfersPage: React.FC<TransfersPageProps> = ({ onNavigate }) => {
                 </tr>
               ) : (
                 transfers.map((t) => {
-                  const prod = products.find((p) => p.id === t.product_id);
+                  const prod = products.find((p) => p.id === t.product_id && p.uom_id === t.uom_id && p.location_id === t.source_location_id);
                   const sLoc = locations.find((l) => l.id === t.source_location_id);
                   const dLoc = locations.find((l) => l.id === t.destination_location_id);
 
@@ -164,16 +191,16 @@ export const TransfersPage: React.FC<TransfersPageProps> = ({ onNavigate }) => {
                       <td className="p-3 text-secondary">{t.performer_name || 'System Operator'}</td>
 
                       <td className="p-3 text-right">
-                        {currentUser.role !== 'viewer' && (t.status === 'pending' || t.status === 'in_transit') && (
+                        {hasPermission('inventory.transfer') && (t.status === 'pending' || t.status === 'in_transit') && (
                           <div className="flex items-center justify-end gap-1.5">
                             <button
-                              onClick={() => completeTransfer(t.id)}
+                              onClick={async () => { const result = await completeTransfer(t.id); if (!result.success) alert(result.error); }}
                               className="px-2.5 py-1 rounded bg-success-action/20 hover:bg-success-action/30 text-success-muted border border-success-border/40 text-[11px] font-semibold transition"
                             >
                               Receive
                             </button>
                             <button
-                              onClick={() => cancelTransfer(t.id)}
+                              onClick={async () => { const result = await cancelTransfer(t.id); if (!result.success) alert(result.error); }}
                               className="px-2 py-1 rounded bg-control hover:bg-danger-surface/40 text-muted hover:text-danger-hover border border-border-strong text-[11px] transition"
                             >
                               Cancel
@@ -208,7 +235,7 @@ export const TransfersPage: React.FC<TransfersPageProps> = ({ onNavigate }) => {
                   value={selectedProduct}
                   onChange={(e) => {
                     setSelectedProduct(e.target.value);
-                    const prod = products.find((p) => p.id === e.target.value);
+                    const prod = resolveProduct(products, e.target.value);
                     if (prod && prod.location_id) {
                       setSourceLoc(prod.location_id);
                     }
@@ -218,7 +245,7 @@ export const TransfersPage: React.FC<TransfersPageProps> = ({ onNavigate }) => {
                 >
                   <option value="">Select Inventory SKU...</option>
                   {products.map((p) => (
-                    <option key={p.id} value={p.id}>
+                    <option key={positionKey(p)} value={positionKey(p)}>
                       {p.sku} - {p.name} ({p.quantity} {p.unit} available)
                     </option>
                   ))}
@@ -260,11 +287,31 @@ export const TransfersPage: React.FC<TransfersPageProps> = ({ onNavigate }) => {
                 <label className="block font-medium text-secondary mb-1">Transfer Units</label>
                 <input
                   type="number"
-                  min={1}
+                  min={0.001}
+                  step="0.5"
                   value={qty}
-                  onChange={(e) => setQty(parseInt(e.target.value, 10) || 1)}
+                  onChange={(e) => setQty(Number(e.target.value))}
                   className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control font-mono"
                   required
+                />
+              </div>
+
+              <div>
+                <InventoryAuditFields prefix="transfer-audit" initials={accountInitials(currentUser.first_name, currentUser.last_name)} attempted={auditAttempted} />
+              </div>
+
+              <div>
+                <label className="block font-medium text-secondary mb-1">
+                  Reason for Transfer <span className="text-accent">*</span>
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={500}
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  placeholder="Explain why this stock is being transferred."
+                  required
+                  className="w-full rounded-lg bg-control border border-border-strong px-3 py-2 text-on-control"
                 />
               </div>
 
@@ -285,9 +332,10 @@ export const TransfersPage: React.FC<TransfersPageProps> = ({ onNavigate }) => {
                 </button>
                 <button
                   type="submit"
+                  disabled={isSaving}
                   className="px-4 py-2 rounded-lg bg-accent-action hover:bg-accent-action-hover font-semibold text-on-accent"
                 >
-                  Dispatch Transfer
+                  {isSaving ? 'Saving...' : 'Dispatch Transfer'}
                 </button>
               </div>
             </form>

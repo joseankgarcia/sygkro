@@ -7,7 +7,7 @@ interface SuppliersPageProps {
 }
 
 export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
-  const { suppliers, products, addSupplier, updateSupplier, deleteSupplier, currentUser } =
+  const { suppliers, products, addSupplier, updateSupplier, deleteSupplier, currentUser, hasPermission } =
     useInventoryStore();
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -91,7 +91,7 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
           </p>
         </div>
 
-        {currentUser.role !== 'viewer' && (
+        {hasPermission('products.write') && (
           <button
             onClick={handleOpenNew}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent-action hover:bg-accent-action-hover text-on-accent font-medium transition cursor-pointer"
@@ -117,7 +117,7 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
                     <Truck className="w-4 h-4 text-supplier" />
                     {s.name}
                   </span>
-                  {currentUser.role !== 'viewer' && (
+                  {hasPermission('products.write') && (
                     <div className="flex items-center gap-1">
                       <button
                         onClick={() => handleOpenEdit(s)}
